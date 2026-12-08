@@ -1,0 +1,9 @@
+# Dart/Flutter generated files
+.dart_tool/
+build/
+.packages
+
+# JetBrains IDE settings
+.idea/
+*.iml   
+.env
