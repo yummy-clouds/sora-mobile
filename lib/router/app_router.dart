@@ -6,24 +6,34 @@ import '../features/auth/models/auth_state.dart';
 import '../features/auth/providers/auth_provider.dart';
 import '../features/auth/screens/login_screen.dart';
 import '../features/auth/screens/register_screen.dart';
+import '../features/bot/screens/bot_screen.dart';
+import '../features/contests/screens/contests_screen.dart';
+import '../features/home/screens/create_post_screen.dart';
+import '../features/home/screens/home_screen.dart';
 import '../features/navigation/screens/navigation_shell.dart';
+import '../features/profile/screens/connections_screen.dart';
 import '../features/profile/screens/edit_profile_screen.dart';
 import '../features/profile/screens/profile_screen.dart';
+import '../features/projects/screens/deploy_project_screen.dart';
+import '../features/projects/screens/project_detail_screen.dart';
+import '../features/projects/screens/projects_screen.dart';
 import '../features/search/screens/search_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   final authState = ref.watch(authProvider);
+  final isDemoMode = ref.watch(demoModeProvider);
 
   return GoRouter(
-    initialLocation: '/profile',
+    initialLocation: '/home',
     redirect: (context, state) {
-      final isAuth = authState.isAuthenticated;
+      final isAuth = authState.isAuthenticated || isDemoMode;
       final isLoggingIn = state.uri.path == '/login';
       final isRegistering = state.uri.path == '/register';
 
       // Still verifying session from storage
-      if (authState.status == AuthStatus.initial ||
-          authState.status == AuthStatus.loading) {
+      if (!isDemoMode &&
+          (authState.status == AuthStatus.initial ||
+              authState.status == AuthStatus.loading)) {
         return null;
       }
 
@@ -32,7 +42,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       }
 
       if (isAuth && (isLoggingIn || isRegistering)) {
-        return '/profile';
+        return '/home';
       }
 
       return null;
@@ -50,14 +60,52 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state, child) => NavigationShell(child: child),
         routes: [
           GoRoute(
-            path: '/profile',
-            builder: (context, state) => const ProfileScreen(),
+            path: '/home',
+            builder: (context, state) => const HomeScreen(),
+          ),
+          GoRoute(
+            path: '/projects',
+            builder: (context, state) => const ProjectsScreen(),
           ),
           GoRoute(
             path: '/search',
             builder: (context, state) => const SearchScreen(),
           ),
+          GoRoute(
+            path: '/bot',
+            builder: (context, state) => const BotScreen(),
+          ),
+          GoRoute(
+            path: '/contests',
+            builder: (context, state) => const ContestsScreen(),
+          ),
+          GoRoute(
+            path: '/profile',
+            builder: (context, state) => const ProfileScreen(),
+          ),
         ],
+      ),
+      GoRoute(
+        path: '/create-post',
+        builder: (context, state) {
+          final mode = state.uri.queryParameters['mode'];
+          return CreatePostScreen(startAdvanced: mode == 'advanced');
+        },
+      ),
+      GoRoute(
+        path: '/deploy-project',
+        builder: (context, state) => const DeployProjectScreen(),
+      ),
+      GoRoute(
+        path: '/projects/:id',
+        builder: (context, state) {
+          final id = state.pathParameters['id'] ?? '';
+          return ProjectDetailScreen(projectId: id);
+        },
+      ),
+      GoRoute(
+        path: '/connections',
+        builder: (context, state) => const ConnectionsScreen(),
       ),
       GoRoute(
         path: '/profile/:username',

@@ -7,12 +7,36 @@ import '../models/social_link_model.dart';
 
 class MyProfileNotifier extends StateNotifier<AsyncValue<ProfileModel?>> {
   final ApiClient _apiClient;
+  final bool _isDemo;
 
-  MyProfileNotifier(this._apiClient) : super(const AsyncValue.loading()) {
+  MyProfileNotifier(this._apiClient, {this._isDemo = false})
+      : super(const AsyncValue.loading()) {
     fetchProfile();
   }
 
+  static final ProfileModel _demoProfile = ProfileModel(
+    id: 'demo-profile',
+    userId: 'demo-user',
+    username: 'alexrivera',
+    fullName: 'Alex Rivera',
+    bio:
+        'Full-stack developer building fast Flutter apps, static React/Next.js web tools, and competitive programming utilities.',
+    avatarUrl: '',
+    location: 'Bengaluru, India',
+    website: 'https://alexrivera.sora.app',
+    socialLinks: [
+      SocialLinkModel(platform: 'github', url: 'https://github.com/alexrivera'),
+      SocialLinkModel(platform: 'leetcode', url: 'https://leetcode.com/alex_rivera'),
+      SocialLinkModel(platform: 'codeforces', url: 'https://codeforces.com/profile/arivera_cf'),
+      SocialLinkModel(platform: 'linkedin', url: 'https://linkedin.com/in/alex-rivera-dev'),
+    ],
+  );
+
   Future<void> fetchProfile() async {
+    if (_isDemo) {
+      state = AsyncValue.data(_demoProfile);
+      return;
+    }
     state = const AsyncValue.loading();
     try {
       final response = await _apiClient.get(ApiConstants.myProfile);
@@ -34,6 +58,19 @@ class MyProfileNotifier extends StateNotifier<AsyncValue<ProfileModel?>> {
     String? location,
     String? website,
   }) async {
+    if (_isDemo) {
+      final current = state.valueOrNull ?? _demoProfile;
+      state = AsyncValue.data(
+        current.copyWith(
+          fullName: fullName?.trim(),
+          bio: bio?.trim(),
+          avatarUrl: avatarUrl?.trim(),
+          location: location?.trim(),
+          website: website?.trim(),
+        ),
+      );
+      return true;
+    }
     try {
       final body = <String, dynamic>{};
       if (fullName != null) body['full_name'] = fullName.trim();
@@ -56,6 +93,11 @@ class MyProfileNotifier extends StateNotifier<AsyncValue<ProfileModel?>> {
   }
 
   Future<bool> updateSocialLinks(List<SocialLinkModel> links) async {
+    if (_isDemo) {
+      final current = state.valueOrNull ?? _demoProfile;
+      state = AsyncValue.data(current.copyWith(socialLinks: links));
+      return true;
+    }
     try {
       final body = {
         'links': links.map((l) => l.toJson()).toList(),
@@ -76,11 +118,30 @@ class MyProfileNotifier extends StateNotifier<AsyncValue<ProfileModel?>> {
 final myProfileProvider =
     StateNotifierProvider<MyProfileNotifier, AsyncValue<ProfileModel?>>((ref) {
   final apiClient = ref.watch(apiClientProvider);
-  return MyProfileNotifier(apiClient);
+  final isDemo = ref.watch(demoModeProvider);
+  return MyProfileNotifier(apiClient, isDemo: isDemo);
 });
 
 final publicProfileProvider =
     FutureProvider.family<ProfileModel, String>((ref, username) async {
+  final isDemo = ref.watch(demoModeProvider);
+  if (isDemo) {
+    return ProfileModel(
+      id: 'demo-$username',
+      userId: 'user-$username',
+      username: username,
+      fullName: username[0].toUpperCase() + username.substring(1),
+      bio: 'Developer on Sora exploring static web deployments and competitive programming.',
+      avatarUrl: '',
+      location: 'Remote',
+      website: 'https://$username.sora.app',
+      socialLinks: [
+        SocialLinkModel(platform: 'github', url: 'https://github.com/$username'),
+        SocialLinkModel(platform: 'linkedin', url: 'https://linkedin.com/in/$username'),
+      ],
+    );
+  }
+
   final apiClient = ref.watch(apiClientProvider);
   final response = await apiClient.get(ApiConstants.publicProfile(username));
   if (response.statusCode == 200) {
