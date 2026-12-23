@@ -133,6 +133,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 }
 
+/// Allows previewing all app UI screens with mock data without a live backend.
+final demoModeProvider = StateProvider<bool>((ref) => false);
+
 final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
   final apiClient = ref.watch(apiClientProvider);
   final tokenStorage = ref.watch(tokenStorageProvider);

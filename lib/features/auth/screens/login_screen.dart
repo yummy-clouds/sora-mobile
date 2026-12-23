@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../components/brutal_widgets.dart';
+import '../../../core/theme/app_theme.dart';
 import '../models/auth_state.dart';
 import '../providers/auth_provider.dart';
 
@@ -33,8 +35,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         );
 
     if (success && mounted) {
-      context.go('/profile');
+      ref.read(demoModeProvider.notifier).state = false;
+      context.go('/home');
     }
+  }
+
+  void _enterDemoMode() {
+    ref.read(demoModeProvider.notifier).state = true;
+    context.go('/home');
   }
 
   @override
@@ -43,59 +51,50 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final isLoading = authState.status == AuthStatus.loading;
 
     return Scaffold(
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Card(
-              elevation: 2,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(32.0),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20.0),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: BrutalCard(
+                borderWidth: AppTheme.borderWidthThick,
+                shadow: AppTheme.shadowLg,
+                padding: const EdgeInsets.all(26.0),
                 child: Form(
                   key: _formKey,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // Header Logo & Title
-                      Center(
-                        child: Container(
-                          width: 56,
-                          height: 56,
-                          decoration: BoxDecoration(
-                            color: Theme.of(context).colorScheme.primaryContainer,
-                            shape: BoxShape.circle,
+                      // Sora wordmark + logo on the right
+                      const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            'SORA',
+                            style: TextStyle(
+                              fontSize: 32,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.8,
+                              color: AppTheme.foregroundColor,
+                            ),
                           ),
-                          child: Icon(
-                            Icons.code_rounded,
-                            size: 32,
-                            color: Theme.of(context).colorScheme.primary,
-                          ),
-                        ),
+                          SizedBox(width: 10),
+                          // SoraLogoMark(size: 48, bordered: true),
+                        ],
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 10),
                       const Text(
-                        'Welcome to Sora',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
                         'Unified Technical Profile & Developer Network',
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          fontSize: 14,
-                          color: Colors.grey[600],
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.textSecondary,
                         ),
                       ),
-                      const SizedBox(height: 28),
+                      const SizedBox(height: 24),
 
                       // Error message banner
                       if (authState.status == AuthStatus.error &&
@@ -106,21 +105,25 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             vertical: 10,
                           ),
                           decoration: BoxDecoration(
-                            color: Colors.red.shade50,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: Colors.red.shade200),
+                            color: AppTheme.errorSoft,
+                            borderRadius: BorderRadius.circular(AppTheme.radiusInput),
+                            border: Border.all(
+                              color: AppTheme.errorColor,
+                              width: 2,
+                            ),
                           ),
                           child: Row(
                             children: [
-                              Icon(Icons.error_outline,
-                                  color: Colors.red.shade700, size: 20),
+                              const Icon(Icons.error_outline,
+                                  color: AppTheme.errorColor, size: 20),
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
                                   authState.errorMessage!,
-                                  style: TextStyle(
-                                    color: Colors.red.shade800,
+                                  style: const TextStyle(
+                                    color: AppTheme.errorColor,
                                     fontSize: 13,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
                               ),
@@ -149,7 +152,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           return null;
                         },
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 14),
 
                       // Password input
                       TextFormField(
@@ -179,37 +182,80 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         },
                         onFieldSubmitted: (_) => _submit(),
                       ),
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 22),
 
                       // Submit Button
-                      ElevatedButton(
-                        onPressed: isLoading ? null : _submit,
-                        child: isLoading
-                            ? const SizedBox(
-                                height: 20,
-                                width: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : const Text('Log In'),
+                      Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(AppTheme.radiusButton),
+                          boxShadow: isLoading ? const [] : AppTheme.shadowSm,
+                        ),
+                        child: ElevatedButton(
+                          onPressed: isLoading ? null : _submit,
+                          child: isLoading
+                              ? const SizedBox(
+                                  height: 20,
+                                  width: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: AppTheme.foregroundColor,
+                                  ),
+                                )
+                              : const Text('Log In'),
+                        ),
                       ),
                       const SizedBox(height: 16),
 
                       // Navigate to Register
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Text(
+                          const Text(
                             "Don't have an account?",
-                            style: TextStyle(color: Colors.grey[600]),
+                            style: TextStyle(
+                              color: AppTheme.textSecondary,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
                           TextButton(
                             onPressed: () => context.go('/register'),
                             child: const Text('Sign Up'),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 8),
+                      const Row(
+                        children: [
+                          Expanded(child: Divider()),
+                          Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 12),
+                            child: Text(
+                              'OR',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
+                          ),
+                          Expanded(child: Divider()),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(AppTheme.radiusButton),
+                          boxShadow: AppTheme.shadowSm,
+                        ),
+                        child: OutlinedButton.icon(
+                          onPressed: _enterDemoMode,
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: AppTheme.secondaryColor,
+                          ),
+                          icon: const Icon(Icons.visibility_outlined, size: 18),
+                          label: const Text('Preview App UI (Demo Mode)'),
+                        ),
                       ),
                     ],
                   ),

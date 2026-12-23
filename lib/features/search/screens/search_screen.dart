@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../profile/models/profile_model.dart';
 import '../providers/search_provider.dart';
 
@@ -20,16 +21,25 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     super.dispose();
   }
 
+  static const List<String> _categories = [
+    'All',
+    'Developers',
+    'Projects',
+    'Posts',
+    'Contests',
+  ];
+
   @override
   Widget build(BuildContext context) {
     final searchResultsAsync = ref.watch(searchUsersProvider);
+    final activeCategory = ref.watch(searchCategoryProvider);
 
     return Scaffold(
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 750),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 20.0),
+            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 14.0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -37,7 +47,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 TextField(
                   controller: _searchController,
                   decoration: InputDecoration(
-                    hintText: 'Search developers by username, name, or bio...',
+                    hintText: 'Search developers, projects, posts or contests...',
                     prefixIcon: const Icon(Icons.search),
                     suffixIcon: _searchController.text.isNotEmpty
                         ? IconButton(
@@ -45,15 +55,49 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                             onPressed: () {
                               _searchController.clear();
                               ref.read(searchQueryProvider.notifier).state = '';
+                              setState(() {});
                             },
                           )
                         : null,
                   ),
                   onChanged: (val) {
                     ref.read(searchQueryProvider.notifier).state = val;
+                    setState(() {});
                   },
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 12),
+
+                SizedBox(
+                  height: 36,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _categories.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 8),
+                    itemBuilder: (context, index) {
+                      final label = _categories[index];
+                      final selected = activeCategory == label;
+                      return ChoiceChip(
+                        label: Text(label),
+                        selected: selected,
+                        onSelected: (_) =>
+                            ref.read(searchCategoryProvider.notifier).state = label,
+                        selectedColor: AppTheme.primaryColor,
+                        backgroundColor: Colors.white,
+                        side: BorderSide(
+                          color: selected
+                              ? AppTheme.primaryColor
+                              : AppTheme.borderColor,
+                        ),
+                        labelStyle: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: selected ? Colors.white : AppTheme.textPrimary,
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 14),
 
                 // Results list
                 Expanded(
