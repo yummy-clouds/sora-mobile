@@ -1,77 +1,166 @@
-enum BotMode { designDecisions, emailPolish, resumePolish, chat }
+enum AiTopic { general, systemDesign, techStack }
 
-class DesignDecisionResult {
-  final String title;
-  final String recommendation;
-  final String summary;
-  final List<String> pros;
-  final List<String> tradeoffs;
-  final List<String> stack;
+extension AiTopicX on AiTopic {
+  String get apiValue => switch (this) {
+        AiTopic.general => 'general',
+        AiTopic.systemDesign => 'system_design',
+        AiTopic.techStack => 'tech_stack',
+      };
 
-  const DesignDecisionResult({
-    required this.title,
-    required this.recommendation,
-    required this.summary,
-    required this.pros,
-    required this.tradeoffs,
-    required this.stack,
-  });
+  String get label => switch (this) {
+        AiTopic.general => 'General',
+        AiTopic.systemDesign => 'System Design',
+        AiTopic.techStack => 'Tech Stack',
+      };
+
+  static AiTopic fromApi(String? raw) {
+    switch ((raw ?? '').trim().toLowerCase()) {
+      case 'system_design':
+        return AiTopic.systemDesign;
+      case 'tech_stack':
+        return AiTopic.techStack;
+      default:
+        return AiTopic.general;
+    }
+  }
 }
 
-class EmailPolishResult {
-  final String tone;
-  final String subject;
-  final String body;
-  final List<String> improvements;
-
-  const EmailPolishResult({
-    required this.tone,
-    required this.subject,
-    required this.body,
-    required this.improvements,
-  });
-}
-
-class ResumeBulletRewrite {
-  final String before;
-  final String after;
-  final String impactNote;
-
-  const ResumeBulletRewrite({
-    required this.before,
-    required this.after,
-    required this.impactNote,
-  });
-}
-
-class ResumePolishResult {
-  final String targetRole;
-  final int atsScore;
-  final List<String> matchedKeywords;
-  final List<String> missingKeywords;
-  final List<ResumeBulletRewrite> rewrites;
-
-  const ResumePolishResult({
-    required this.targetRole,
-    required this.atsScore,
-    required this.matchedKeywords,
-    required this.missingKeywords,
-    required this.rewrites,
-  });
-}
-
-class BotMessage {
+class AiConversationModel {
   final String id;
-  final bool isUser;
-  final String text;
-  final String timestamp;
-  final List<String> bulletHighlights;
+  final String title;
+  final AiTopic topic;
+  final DateTime createdAt;
+  final DateTime updatedAt;
 
-  const BotMessage({
+  const AiConversationModel({
     required this.id,
-    required this.isUser,
-    required this.text,
-    required this.timestamp,
-    this.bulletHighlights = const [],
+    required this.title,
+    required this.topic,
+    required this.createdAt,
+    required this.updatedAt,
   });
+
+  factory AiConversationModel.fromJson(Map<String, dynamic> json) {
+    return AiConversationModel(
+      id: json['id'] as String? ?? '',
+      title: json['title'] as String? ?? 'New Chat',
+      topic: AiTopicX.fromApi(json['topic'] as String?),
+      createdAt:
+          (DateTime.tryParse(json['created_at']?.toString() ?? '') ??
+                  DateTime.now())
+              .toLocal(),
+      updatedAt:
+          (DateTime.tryParse(json['updated_at']?.toString() ?? '') ??
+                  DateTime.now())
+              .toLocal(),
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'title': title,
+      'topic': topic.apiValue,
+      'created_at': createdAt.toUtc().toIso8601String(),
+      'updated_at': updatedAt.toUtc().toIso8601String(),
+    };
+  }
+}
+
+class AiMessageModel {
+  final String id;
+  final String conversationId;
+  final String role;
+  final String content;
+  final String model;
+  final int tokensUsed;
+  final DateTime createdAt;
+
+  const AiMessageModel({
+    required this.id,
+    required this.conversationId,
+    required this.role,
+    required this.content,
+    this.model = '',
+    this.tokensUsed = 0,
+    required this.createdAt,
+  });
+
+  bool get isUser => role == 'user';
+
+  factory AiMessageModel.fromJson(Map<String, dynamic> json) {
+    return AiMessageModel(
+      id: json['id'] as String? ?? '',
+      conversationId: json['conversation_id'] as String? ?? '',
+      role: json['role'] as String? ?? 'assistant',
+      content: json['content'] as String? ?? '',
+      model: json['model'] as String? ?? '',
+      tokensUsed: (json['tokens_used'] as num?)?.toInt() ?? 0,
+      createdAt:
+          (DateTime.tryParse(json['created_at']?.toString() ?? '') ??
+                  DateTime.now())
+              .toLocal(),
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'conversation_id': conversationId,
+      'role': role,
+      'content': content,
+      if (model.isNotEmpty) 'model': model,
+      if (tokensUsed > 0) 'tokens_used': tokensUsed,
+      'created_at': createdAt.toUtc().toIso8601String(),
+    };
+  }
+}
+
+class AiChatResponse {
+  final AiConversationModel conversation;
+  final AiMessageModel userMessage;
+  final AiMessageModel assistantMessage;
+
+  const AiChatResponse({
+    required this.conversation,
+    required this.userMessage,
+    required this.assistantMessage,
+  });
+
+  factory AiChatResponse.fromJson(Map<String, dynamic> json) {
+    return AiChatResponse(
+      conversation: AiConversationModel.fromJson(
+        json['conversation'] as Map<String, dynamic>? ?? {},
+      ),
+      userMessage: AiMessageModel.fromJson(
+        json['user_message'] as Map<String, dynamic>? ?? {},
+      ),
+      assistantMessage: AiMessageModel.fromJson(
+        json['assistant_message'] as Map<String, dynamic>? ?? {},
+      ),
+    );
+  }
+}
+
+class AiConversationDetail {
+  final AiConversationModel conversation;
+  final List<AiMessageModel> messages;
+
+  const AiConversationDetail({
+    required this.conversation,
+    required this.messages,
+  });
+
+  factory AiConversationDetail.fromJson(Map<String, dynamic> json) {
+    final rawMsgs = json['messages'] as List<dynamic>? ?? [];
+    return AiConversationDetail(
+      conversation: AiConversationModel.fromJson(
+        json['conversation'] as Map<String, dynamic>? ?? {},
+      ),
+      messages: rawMsgs
+          .whereType<Map<String, dynamic>>()
+          .map(AiMessageModel.fromJson)
+          .toList(),
+    );
+  }
 }

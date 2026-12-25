@@ -13,33 +13,230 @@ class BotScreen extends ConsumerStatefulWidget {
 }
 
 class _BotScreenState extends ConsumerState<BotScreen> {
-  final _designPromptCtrl = TextEditingController();
-  final _emailDraftCtrl = TextEditingController();
-  final _resumeRoleCtrl = TextEditingController(text: 'Frontend / Full-Stack Engineer');
-  final _resumeBulletCtrl = TextEditingController();
   final _chatCtrl = TextEditingController();
+  final _scrollCtrl = ScrollController();
 
   @override
   void dispose() {
-    _designPromptCtrl.dispose();
-    _emailDraftCtrl.dispose();
-    _resumeRoleCtrl.dispose();
-    _resumeBulletCtrl.dispose();
     _chatCtrl.dispose();
+    _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollCtrl.hasClients) {
+        _scrollCtrl.animateTo(
+          _scrollCtrl.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  void _showSnack(String message, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: isError ? AppTheme.errorColor : null,
+      ),
+    );
+  }
+
+  Future<void> _send([String? overrideText]) async {
+    final text = (overrideText ?? _chatCtrl.text).trim();
+    if (text.isEmpty) return;
+    if (overrideText == null) _chatCtrl.clear();
+    _scrollToBottom();
+    final err = await ref.read(botProvider.notifier).sendMessage(text);
+    if (!mounted) return;
+    if (err != null) {
+      // Restore message into input on failure so user can retry easily.
+      if (_chatCtrl.text.isEmpty) {
+        _chatCtrl.text = text;
+      }
+      _showSnack(err, isError: true);
+    } else {
+      _scrollToBottom();
+    }
+  }
+
+  void _openHistorySheet() {
+    ref.read(botProvider.notifier).fetchConversations();
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.surfaceColor,
+      builder: (ctx) => Consumer(
+        builder: (context, ref, _) {
+          final botState = ref.watch(botProvider);
+          final conversations = botState.conversations;
+          return DraggableScrollableSheet(
+            initialChildSize: 0.6,
+            minChildSize: 0.35,
+            maxChildSize: 0.9,
+            expand: false,
+            builder: (context, scrollCtrl) {
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: AppTheme.borderColor.withValues(alpha: 0.3),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        const Text(
+                          'Conversations',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const Spacer(),
+                        TextButton.icon(
+                          onPressed: () {
+                            ref.read(botProvider.notifier).startNewChat();
+                            Navigator.pop(ctx);
+                          },
+                          icon: const Icon(Icons.add_rounded, size: 18),
+                          label: const Text('New Chat'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    if (botState.isLoadingConversations)
+                      const Expanded(
+                        child: Center(child: CircularProgressIndicator()),
+                      )
+                    else if (conversations.isEmpty)
+                      const Expanded(
+                        child: Center(
+                          child: Text(
+                            'No saved conversations yet.\nStart a chat to save it here.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: AppTheme.textSecondary),
+                          ),
+                        ),
+                      )
+                    else
+                      Expanded(
+                        child: ListView.separated(
+                          controller: scrollCtrl,
+                          itemCount: conversations.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (context, i) {
+                            final conv = conversations[i];
+                            final isActive =
+                                botState.activeConversation?.id == conv.id;
+                            return Card(
+                              color: isActive
+                                  ? AppTheme.primarySoft
+                                  : AppTheme.surfaceColor,
+                              child: ListTile(
+                                title: Text(
+                                  conv.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  '${conv.topic.label} • ${_formatTime(conv.updatedAt)}',
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                                onTap: () async {
+                                  Navigator.pop(ctx);
+                                  final err = await ref
+                                      .read(botProvider.notifier)
+                                      .loadConversation(conv.id);
+                                  if (err != null) {
+                                    _showSnack(err, isError: true);
+                                  } else {
+                                    _scrollToBottom();
+                                  }
+                                },
+                                trailing: IconButton(
+                                  tooltip: 'Delete conversation',
+                                  icon: const Icon(
+                                    Icons.delete_outline_rounded,
+                                    size: 20,
+                                    color: AppTheme.errorColor,
+                                  ),
+                                  onPressed: () async {
+                                    final err = await ref
+                                        .read(botProvider.notifier)
+                                        .deleteConversation(conv.id);
+                                    if (err != null) {
+                                      _showSnack(err, isError: true);
+                                    }
+                                  },
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+
+  List<String> _quickPromptsFor(AiTopic topic) {
+    return switch (topic) {
+      AiTopic.systemDesign => const [
+          'REST vs GraphQL for mobile feed',
+          'Redis cache vs Postgres materialized views',
+          'Design a contest reminder scheduler',
+        ],
+      AiTopic.techStack => const [
+          'Best free-tier stack for a SaaS MVP',
+          'Flutter + Go vs React Native + Node',
+          'Postgres vs MongoDB for a social app',
+        ],
+      AiTopic.general => const [
+          'Polish a recruiter follow-up email',
+          'Rewrite a backend API resume bullet',
+          'Monorepo vs polyrepo for Flutter + Go',
+        ],
+    };
+  }
+
+  String _formatTime(DateTime dt) {
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    return '${dt.day}/${dt.month} $hh:$mm';
   }
 
   @override
   Widget build(BuildContext context) {
-    final mode = ref.watch(botModeProvider);
     final botState = ref.watch(botProvider);
+    final topic = botState.selectedTopic;
 
     return Scaffold(
       body: Column(
         children: [
-          // Header banner + Mode Tabs
+          // Header banner + Topic selector
           Container(
-            color: Colors.white,
+            color: AppTheme.surfaceColor,
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -50,9 +247,16 @@ class _BotScreenState extends ConsumerState<BotScreen> {
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
                         gradient: const LinearGradient(
-                          colors: [AppTheme.primaryColor, AppTheme.secondaryColor],
+                          colors: [
+                            AppTheme.primaryColor,
+                            AppTheme.secondaryColor,
+                          ],
                         ),
                         borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: AppTheme.borderColor,
+                          width: 1.5,
+                        ),
                       ),
                       child: const Icon(
                         Icons.auto_awesome_rounded,
@@ -61,20 +265,23 @@ class _BotScreenState extends ConsumerState<BotScreen> {
                       ),
                     ),
                     const SizedBox(width: 10),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            'Sora AI Studio',
+                          const Text(
+                            'Sora AI Assistant',
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
                           Text(
-                            'Design decisions, email & resume polish with LLM',
-                            style: TextStyle(
+                            botState.activeConversation?.title ??
+                                'System design & tech stack via Groq',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
                               fontSize: 11.5,
                               color: AppTheme.textSecondary,
                             ),
@@ -82,20 +289,20 @@ class _BotScreenState extends ConsumerState<BotScreen> {
                         ],
                       ),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: AppTheme.primarySoft,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Text(
-                        'LLM Ready',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          color: AppTheme.primaryColor,
-                        ),
-                      ),
+                    IconButton(
+                      tooltip: 'New chat',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: botState.isSending
+                          ? null
+                          : () =>
+                              ref.read(botProvider.notifier).startNewChat(),
+                      icon: const Icon(Icons.edit_square, size: 20),
+                    ),
+                    IconButton(
+                      tooltip: 'Conversation history',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _openHistorySheet,
+                      icon: const Icon(Icons.history_rounded, size: 22),
                     ),
                   ],
                 ),
@@ -105,36 +312,31 @@ class _BotScreenState extends ConsumerState<BotScreen> {
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     children: [
-                      _ModeChip(
-                        label: 'Design Decisions',
+                      _TopicChip(
+                        label: 'System Design',
                         icon: Icons.architecture_rounded,
-                        selected: mode == BotMode.designDecisions,
-                        onTap: () => ref.read(botModeProvider.notifier).state =
-                            BotMode.designDecisions,
+                        selected: topic == AiTopic.systemDesign,
+                        onTap: () => ref
+                            .read(botProvider.notifier)
+                            .selectTopic(AiTopic.systemDesign),
                       ),
                       const SizedBox(width: 8),
-                      _ModeChip(
-                        label: 'Email Polish',
-                        icon: Icons.mark_email_read_outlined,
-                        selected: mode == BotMode.emailPolish,
-                        onTap: () => ref.read(botModeProvider.notifier).state =
-                            BotMode.emailPolish,
+                      _TopicChip(
+                        label: 'Tech Stack',
+                        icon: Icons.layers_outlined,
+                        selected: topic == AiTopic.techStack,
+                        onTap: () => ref
+                            .read(botProvider.notifier)
+                            .selectTopic(AiTopic.techStack),
                       ),
                       const SizedBox(width: 8),
-                      _ModeChip(
-                        label: 'Resume Polish',
-                        icon: Icons.description_outlined,
-                        selected: mode == BotMode.resumePolish,
-                        onTap: () => ref.read(botModeProvider.notifier).state =
-                            BotMode.resumePolish,
-                      ),
-                      const SizedBox(width: 8),
-                      _ModeChip(
-                        label: 'Chat',
+                      _TopicChip(
+                        label: 'General Chat',
                         icon: Icons.chat_bubble_outline_rounded,
-                        selected: mode == BotMode.chat,
-                        onTap: () =>
-                            ref.read(botModeProvider.notifier).state = BotMode.chat,
+                        selected: topic == AiTopic.general,
+                        onTap: () => ref
+                            .read(botProvider.notifier)
+                            .selectTopic(AiTopic.general),
                       ),
                     ],
                   ),
@@ -144,536 +346,172 @@ class _BotScreenState extends ConsumerState<BotScreen> {
           ),
           const Divider(height: 1),
 
-          // Active Workspace Body
+          // Error banner
+          if (botState.error != null)
+            Container(
+              width: double.infinity,
+              color: AppTheme.errorSoft,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.error_outline,
+                    size: 16,
+                    color: AppTheme.errorColor,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      botState.error!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.errorColor,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+          // Messages area
           Expanded(
-            child: switch (mode) {
-              BotMode.designDecisions => _buildDesignDecisions(botState.designResult),
-              BotMode.emailPolish => _buildEmailPolish(botState.emailResult),
-              BotMode.resumePolish => _buildResumePolish(botState.resumeResult),
-              BotMode.chat => _buildChat(botState.chatMessages),
-            },
+            child: botState.isLoadingMessages
+                ? const Center(child: CircularProgressIndicator())
+                : botState.messages.isEmpty
+                    ? _buildEmptyState(topic)
+                    : ListView.separated(
+                        controller: _scrollCtrl,
+                        padding: const EdgeInsets.all(16),
+                        itemCount: botState.messages.length +
+                            (botState.isSending ? 1 : 0),
+                        separatorBuilder: (_, _) => const SizedBox(height: 12),
+                        itemBuilder: (context, i) {
+                          if (i >= botState.messages.length) {
+                            return _buildThinkingBubble();
+                          }
+                          final msg = botState.messages[i];
+                          return _MessageBubble(
+                            message: msg,
+                            timestamp: _formatTime(msg.createdAt),
+                            onCopy: () {
+                              Clipboard.setData(
+                                ClipboardData(text: msg.content),
+                              );
+                              _showSnack('Copied message');
+                            },
+                          );
+                        },
+                      ),
+          ),
+
+          // Input bar
+          Container(
+            color: AppTheme.surfaceColor,
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+            child: SafeArea(
+              top: false,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _chatCtrl,
+                      minLines: 1,
+                      maxLines: 4,
+                      maxLength: 4000,
+                      textInputAction: TextInputAction.send,
+                      enabled: !botState.isSending,
+                      decoration: InputDecoration(
+                        hintText: 'Ask about ${topic.label.toLowerCase()}...',
+                        counterText: '',
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                      ),
+                      onSubmitted: (_) => _send(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    style: IconButton.styleFrom(
+                      backgroundColor: AppTheme.primaryColor,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(44, 44),
+                    ),
+                    onPressed: botState.isSending ? null : _send,
+                    icon: botState.isSending
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.send_rounded, size: 18),
+                  ),
+                ],
+              ),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildDesignDecisions(DesignDecisionResult result) {
-    final quickScenarios = [
-      'REST vs GraphQL for mobile feed',
-      'Redis cache vs Postgres materialized views',
-      'Monorepo vs polyrepo for Flutter + Go',
-    ];
-
+  Widget _buildEmptyState(AiTopic topic) {
+    final prompts = _quickPromptsFor(topic);
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+      padding: const EdgeInsets.fromLTRB(20, 32, 20, 24),
       children: [
-        Card(
-          child: Padding(
+        Center(
+          child: Container(
             padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Ask for an Architecture Decision',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _designPromptCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    hintText: 'e.g. Should I use WebSockets or SSE for build logs?',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: quickScenarios
-                      .map(
-                        (q) => ActionChip(
-                          label: Text(q, style: const TextStyle(fontSize: 11)),
-                          onPressed: () {
-                            _designPromptCtrl.text = q;
-                            ref.read(botProvider.notifier).generateDesignDecision(q);
-                          },
-                          backgroundColor: AppTheme.backgroundColor,
-                          side: const BorderSide(color: AppTheme.borderColor),
-                        ),
-                      )
-                      .toList(),
-                ),
-                const SizedBox(height: 12),
-                ElevatedButton.icon(
-                  onPressed: () {
-                    ref
-                        .read(botProvider.notifier)
-                        .generateDesignDecision(_designPromptCtrl.text);
-                  },
-                  icon: const Icon(Icons.auto_awesome, size: 18),
-                  label: const Text('Generate ADR'),
-                ),
-              ],
+            decoration: AppTheme.brutalBox(
+              color: AppTheme.primarySoft,
+              boxShadow: AppTheme.shadowSm,
+            ),
+            child: const Icon(
+              Icons.auto_awesome_rounded,
+              color: AppTheme.primaryColor,
+              size: 28,
             ),
           ),
         ),
-        const SizedBox(height: 14),
-
-        // Structured ADR Card
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: AppTheme.primarySoft,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Text(
-                        'RECOMMENDED ADR',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w800,
-                          color: AppTheme.primaryColor,
-                        ),
-                      ),
-                    ),
-                    const Spacer(),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.copy, size: 18),
-                      onPressed: () {
-                        Clipboard.setData(
-                          ClipboardData(text: '${result.title}\n\n${result.summary}'),
-                        );
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('ADR copied')),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  result.title,
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 6),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFECFDF5),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFFA7F3D0)),
-                  ),
-                  child: Text(
-                    result.recommendation,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF065F46),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  result.summary,
-                  style: const TextStyle(fontSize: 13.5, height: 1.45),
-                ),
-                const SizedBox(height: 14),
-                const Text(
-                  'Pros',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13,
-                    color: Color(0xFF059669),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                ...result.pros.map((p) => _BulletLine(text: p, color: AppTheme.successColor)),
-                const SizedBox(height: 10),
-                const Text(
-                  'Trade-offs',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13,
-                    color: Color(0xFFD97706),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                ...result.tradeoffs
-                    .map((t) => _BulletLine(text: t, color: AppTheme.warningColor)),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: result.stack
-                      .map(
-                        (s) => Chip(
-                          label: Text(s, style: const TextStyle(fontSize: 11.5)),
-                          backgroundColor: AppTheme.backgroundColor,
-                          side: const BorderSide(color: AppTheme.borderColor),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                      )
-                      .toList(),
-                ),
-              ],
-            ),
-          ),
+        const SizedBox(height: 16),
+        Text(
+          '${topic.label} Assistant',
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
         ),
-      ],
-    );
-  }
-
-  Widget _buildEmailPolish(EmailPolishResult result) {
-    final activeTone = ref.watch(emailToneProvider);
-    final tones = ['Professional', 'Friendly', 'Concise', 'Follow-up'];
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-      children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Draft & Tone',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  children: tones.map((tone) {
-                    final selected = activeTone == tone;
-                    return ChoiceChip(
-                      label: Text(tone),
-                      selected: selected,
-                      onSelected: (_) => ref.read(emailToneProvider.notifier).state = tone,
-                      selectedColor: AppTheme.primaryColor,
-                      labelStyle: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: selected ? Colors.white : AppTheme.textPrimary,
-                      ),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _emailDraftCtrl,
-                  maxLines: 4,
-                  decoration: const InputDecoration(
-                    hintText: 'Paste a rough email draft to rewrite with AI...',
-                    alignLabelWithHint: true,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                ElevatedButton.icon(
-                  onPressed: () {
-                    ref.read(botProvider.notifier).polishEmail(
-                          draft: _emailDraftCtrl.text,
-                          tone: activeTone,
-                        );
-                  },
-                  icon: const Icon(Icons.auto_fix_high_rounded, size: 18),
-                  label: Text('Polish Email ($activeTone)'),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 14),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: AppTheme.primarySoft,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        'POLISHED • ${result.tone.toUpperCase()}',
-                        style: const TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w800,
-                          color: AppTheme.primaryColor,
-                        ),
-                      ),
-                    ),
-                    const Spacer(),
-                    TextButton.icon(
-                      onPressed: () {
-                        Clipboard.setData(
-                          ClipboardData(text: 'Subject: ${result.subject}\n\n${result.body}'),
-                        );
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Polished email copied')),
-                        );
-                      },
-                      icon: const Icon(Icons.copy, size: 16),
-                      label: const Text('Copy'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Subject: ${result.subject}',
-                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
-                ),
-                const Divider(height: 18),
-                Text(
-                  result.body,
-                  style: const TextStyle(fontSize: 13.5, height: 1.5),
-                ),
-                const SizedBox(height: 14),
-                const Text(
-                  'What improved',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
-                ),
-                const SizedBox(height: 6),
-                ...result.improvements
-                    .map((item) => _BulletLine(text: item, color: AppTheme.primaryColor)),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildResumePolish(ResumePolishResult result) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-      children: [
-        // ATS Score Card
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFF0F172A), Color(0xFF312E81)],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 68,
-                height: 68,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    CircularProgressIndicator(
-                      value: result.atsScore / 100,
-                      strokeWidth: 7,
-                      backgroundColor: Colors.white24,
-                      color: const Color(0xFF34D399),
-                    ),
-                    Center(
-                      child: Text(
-                        '${result.atsScore}',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'ATS Match Score',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      result.targetRole,
-                      style: const TextStyle(color: Colors.white70, fontSize: 12),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 4,
-                      runSpacing: 4,
-                      children: result.missingKeywords
-                          .map(
-                            (k) => Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.amber.withValues(alpha: 0.2),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                '+ $k',
-                                style: const TextStyle(
-                                  color: Color(0xFFFDE68A),
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          )
-                          .toList(),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        // Rewrite Input
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Polish a Resume Bullet',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _resumeRoleCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Target Role',
-                    prefixIcon: Icon(Icons.work_outline),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _resumeBulletCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Original Bullet',
-                    hintText: 'Worked on backend API for contest reminders',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                ElevatedButton.icon(
-                  onPressed: () {
-                    ref.read(botProvider.notifier).polishResume(
-                          role: _resumeRoleCtrl.text,
-                          bullet: _resumeBulletCtrl.text,
-                        );
-                    _resumeBulletCtrl.clear();
-                  },
-                  icon: const Icon(Icons.auto_awesome, size: 18),
-                  label: const Text('Rewrite with Impact Metrics'),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 14),
-
+        const SizedBox(height: 6),
         const Text(
-          'Before vs After Rewrites',
-          style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+          'Get concise architecture recommendations, trade-offs, and practical next steps.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
         ),
-        const SizedBox(height: 8),
-        ...result.rewrites.map(
-          (rw) => Padding(
+        const SizedBox(height: 20),
+        ...prompts.map(
+          (p) => Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'BEFORE',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      rw.before,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        color: AppTheme.textSecondary,
-                        decoration: TextDecoration.lineThrough,
-                      ),
-                    ),
-                    const Divider(height: 18),
-                    const Text(
-                      'IMPROVED',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        color: AppTheme.successColor,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      rw.after,
-                      style: const TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w500,
-                        height: 1.4,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            rw.impactNote,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: AppTheme.primaryColor,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
-                          icon: const Icon(Icons.copy, size: 16),
-                          onPressed: () {
-                            Clipboard.setData(ClipboardData(text: rw.after));
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Bullet copied')),
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                  ],
+              child: ListTile(
+                dense: true,
+                title: Text(
+                  p,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
+                trailing: const Icon(
+                  Icons.arrow_forward_rounded,
+                  size: 16,
+                  color: AppTheme.primaryColor,
+                ),
+                onTap: () => _send(p),
               ),
             ),
           ),
@@ -682,118 +520,125 @@ class _BotScreenState extends ConsumerState<BotScreen> {
     );
   }
 
-  Widget _buildChat(List<BotMessage> messages) {
-    return Column(
-      children: [
-        Expanded(
-          child: ListView.separated(
-            padding: const EdgeInsets.all(16),
-            itemCount: messages.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 12),
-            itemBuilder: (context, i) {
-              final msg = messages[i];
-              return Align(
-                alignment:
-                    msg.isUser ? Alignment.centerRight : Alignment.centerLeft,
-                child: Container(
-                  constraints: const BoxConstraints(maxWidth: 320),
-                  padding: const EdgeInsets.all(13),
-                  decoration: BoxDecoration(
-                    color: msg.isUser ? AppTheme.primaryColor : Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: msg.isUser
-                        ? null
-                        : Border.all(color: AppTheme.borderColor),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        msg.text,
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          height: 1.4,
-                          color: msg.isUser ? Colors.white : AppTheme.textPrimary,
-                        ),
-                      ),
-                      if (msg.bulletHighlights.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        ...msg.bulletHighlights.map(
-                          (b) => _BulletLine(
-                            text: b,
-                            color: AppTheme.primaryColor,
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 4),
-                      Text(
-                        msg.timestamp,
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: msg.isUser
-                              ? Colors.white70
-                              : AppTheme.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
+  Widget _buildThinkingBubble() {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: AppTheme.surfaceColor,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppTheme.borderColor, width: 1.5),
         ),
-        Container(
-          color: Colors.white,
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-          child: SafeArea(
-            top: false,
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _chatCtrl,
-                    decoration: const InputDecoration(
-                      hintText: 'Ask Sora AI anything...',
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                    ),
-                    onSubmitted: (val) {
-                      ref.read(botProvider.notifier).sendChatMessage(val);
-                      _chatCtrl.clear();
-                    },
-                  ),
-                ),
-                const SizedBox(width: 8),
-                IconButton.filled(
-                  style: IconButton.styleFrom(
-                    backgroundColor: AppTheme.primaryColor,
-                  ),
-                  onPressed: () {
-                    ref
-                        .read(botProvider.notifier)
-                        .sendChatMessage(_chatCtrl.text);
-                    _chatCtrl.clear();
-                  },
-                  icon: const Icon(Icons.send_rounded, size: 18),
-                ),
-              ],
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(strokeWidth: 2),
             ),
-          ),
+            SizedBox(width: 10),
+            Text(
+              'Thinking...',
+              style: TextStyle(
+                fontSize: 13,
+                color: AppTheme.textSecondary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }
 
-class _ModeChip extends StatelessWidget {
+class _MessageBubble extends StatelessWidget {
+  final AiMessageModel message;
+  final String timestamp;
+  final VoidCallback onCopy;
+
+  const _MessageBubble({
+    required this.message,
+    required this.timestamp,
+    required this.onCopy,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isUser = message.isUser;
+    return Align(
+      alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 320),
+        padding: const EdgeInsets.all(13),
+        decoration: BoxDecoration(
+          color: isUser ? AppTheme.primaryColor : AppTheme.surfaceColor,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: AppTheme.borderColor,
+            width: isUser ? 1.5 : 2,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SelectableText(
+              message.content,
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.45,
+                color: isUser ? Colors.white : AppTheme.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  timestamp,
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: isUser ? Colors.white70 : AppTheme.textSecondary,
+                  ),
+                ),
+                if (!isUser && message.model.isNotEmpty) ...[
+                  Text(
+                    ' • ${message.model}',
+                    style: const TextStyle(
+                      fontSize: 10,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                ],
+                if (!isUser) ...[
+                  const SizedBox(width: 8),
+                  InkWell(
+                    onTap: onCopy,
+                    child: const Icon(
+                      Icons.copy_rounded,
+                      size: 13,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TopicChip extends StatelessWidget {
   final String label;
   final IconData icon;
   final bool selected;
   final VoidCallback onTap;
 
-  const _ModeChip({
+  const _TopicChip({
     required this.label,
     required this.icon,
     required this.selected,
@@ -811,7 +656,8 @@ class _ModeChip extends StatelessWidget {
           color: selected ? AppTheme.primaryColor : AppTheme.backgroundColor,
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: selected ? AppTheme.primaryColor : AppTheme.borderColor,
+            color: AppTheme.borderColor,
+            width: 1.5,
           ),
         ),
         child: Row(
@@ -827,44 +673,12 @@ class _ModeChip extends StatelessWidget {
               label,
               style: TextStyle(
                 fontSize: 12,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w700,
                 color: selected ? Colors.white : AppTheme.textPrimary,
               ),
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _BulletLine extends StatelessWidget {
-  final String text;
-  final Color color;
-
-  const _BulletLine({required this.text, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            margin: const EdgeInsets.only(top: 6),
-            width: 5,
-            height: 5,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              text,
-              style: const TextStyle(fontSize: 12.5, height: 1.4),
-            ),
-          ),
-        ],
       ),
     );
   }

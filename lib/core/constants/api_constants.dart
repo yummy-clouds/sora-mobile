@@ -16,4 +16,17 @@ class ApiConstants {
 
   // User endpoints
   static const String userSearch = '/users/search';
+
+  // Contest endpoints
+  static const String contests = '/contests';
+  static String contestById(String id) => '/contests/$id';
+  static const String contestsSync = '/contests/sync';
+  static String contestRemind(String id) => '/contests/$id/remind';
+  static const String contestReminders = '/contests/reminders';
+  static String ackContestReminder(String id) => '/contests/reminders/$id/ack';
+
+  // AI Bot endpoints
+  static const String aiChat = '/ai/chat';
+  static const String aiConversations = '/ai/conversations';
+  static String aiConversationById(String id) => '/ai/conversations/$id';
 }
