@@ -117,62 +117,66 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  height: 76,
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [Color(0xFF4F46E5), Color(0xFF06B6D4)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                SizedBox(
+                  height: 112,
+                  child: Stack(
+                    clipBehavior: Clip.none,
                     children: [
-                      Transform.translate(
-                        offset: const Offset(0, -28),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(3),
-                              decoration: const BoxDecoration(
-                                color: Colors.white,
-                                shape: BoxShape.circle,
-                              ),
-                              child: CircleAvatar(
-                                radius: 34,
-                                backgroundColor: AppTheme.primarySoft,
-                                backgroundImage: profile.avatarUrl.isNotEmpty
-                                    ? NetworkImage(profile.avatarUrl)
-                                    : null,
-                                child: profile.avatarUrl.isEmpty
-                                    ? Text(
-                                        profile.fullName.isNotEmpty
-                                            ? profile.fullName[0].toUpperCase()
-                                            : (profile.username.isNotEmpty
-                                                ? profile.username[0].toUpperCase()
-                                                : '?'),
-                                        style: const TextStyle(
-                                          fontSize: 26,
-                                          fontWeight: FontWeight.bold,
-                                          color: AppTheme.primaryColor,
-                                        ),
-                                      )
-                                    : null,
-                              ),
-                            ),
-                            const Spacer(),
-                            if (isOwner) ...[
+                      Container(
+                        height: 76,
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [Color(0xFF4F46E5), Color(0xFF06B6D4)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        left: 16,
+                        bottom: 0,
+                        child: Container(
+                          padding: const EdgeInsets.all(3),
+                          decoration: const BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                          ),
+                          child: CircleAvatar(
+                            radius: 34,
+                            backgroundColor: AppTheme.primarySoft,
+                            backgroundImage: profile.avatarUrl.isNotEmpty
+                                ? NetworkImage(profile.avatarUrl)
+                                : null,
+                            child: profile.avatarUrl.isEmpty
+                                ? Text(
+                                    profile.fullName.isNotEmpty
+                                        ? profile.fullName[0].toUpperCase()
+                                        : (profile.username.isNotEmpty
+                                            ? profile.username[0].toUpperCase()
+                                            : '?'),
+                                    style: const TextStyle(
+                                      fontSize: 26,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppTheme.primaryColor,
+                                    ),
+                                  )
+                                : null,
+                          ),
+                        ),
+                      ),
+                      if (isOwner)
+                        Positioned(
+                          right: 8,
+                          top: 82,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
                               OutlinedButton.icon(
                                 icon: const Icon(Icons.edit, size: 15),
                                 label: const Text('Edit'),
                                 style: OutlinedButton.styleFrom(
-                                  minimumSize: const Size(80, 34),
-                                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                                  minimumSize: const Size(76, 32),
+                                  padding: const EdgeInsets.symmetric(horizontal: 10),
                                   textStyle: const TextStyle(
                                     fontSize: 12.5,
                                     fontWeight: FontWeight.w600,
@@ -180,9 +184,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 ),
                                 onPressed: () => context.push('/edit-profile'),
                               ),
-                              const SizedBox(width: 6),
+                              const SizedBox(width: 4),
                               IconButton(
                                 tooltip: 'Log Out',
+                                visualDensity: VisualDensity.compact,
                                 icon: const Icon(Icons.logout_rounded, size: 20),
                                 onPressed: () async {
                                   ref.read(demoModeProvider.notifier).state = false;
@@ -193,13 +198,22 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 },
                               ),
                             ],
-                          ],
+                          ),
                         ),
-                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
                         profile.fullName.isNotEmpty
                             ? profile.fullName
                             : profile.username,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 21,
                           fontWeight: FontWeight.bold,
@@ -207,6 +221,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       ),
                       Text(
                         '@${profile.username}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w600,
@@ -233,11 +249,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                   const Icon(Icons.location_on_outlined,
                                       size: 14, color: AppTheme.textSecondary),
                                   const SizedBox(width: 4),
-                                  Text(
-                                    profile.location,
-                                    style: const TextStyle(
-                                      fontSize: 12.5,
-                                      color: AppTheme.textSecondary,
+                                  Flexible(
+                                    child: Text(
+                                      profile.location,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        color: AppTheme.textSecondary,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -249,11 +269,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                   const Icon(Icons.link_rounded,
                                       size: 14, color: AppTheme.primaryColor),
                                   const SizedBox(width: 4),
-                                  Text(
-                                    profile.website,
-                                    style: const TextStyle(
-                                      fontSize: 12.5,
-                                      color: AppTheme.primaryColor,
+                                  Flexible(
+                                    child: Text(
+                                      profile.website,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        color: AppTheme.primaryColor,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -288,24 +312,28 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Connections',
-                            style: TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w800,
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Connections',
+                              style: TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
-                          ),
-                          Text(
-                            'GitHub, coding platforms, LinkedIn & email',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: AppTheme.textSecondary,
+                            Text(
+                              'GitHub, coding platforms, LinkedIn & email',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: AppTheme.textSecondary,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                       if (isOwner)
                         TextButton(
@@ -508,6 +536,8 @@ class _ProfileStat extends StatelessWidget {
           ),
           Text(
             label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
           ),
         ],
@@ -541,6 +571,8 @@ class _SegmentTab extends StatelessWidget {
           child: Text(
             label,
             textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 12.5,
               fontWeight: FontWeight.w700,

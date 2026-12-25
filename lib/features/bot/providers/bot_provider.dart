@@ -1,224 +1,397 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/constants/api_constants.dart';
+import '../../../core/network/api_client.dart';
+import '../../auth/providers/auth_provider.dart';
 import '../model/bot_model.dart';
 
-final botModeProvider = StateProvider<BotMode>((ref) => BotMode.designDecisions);
+class BotState {
+  final AiTopic selectedTopic;
+  final AiConversationModel? activeConversation;
+  final List<AiMessageModel> messages;
+  final List<AiConversationModel> conversations;
+  final int totalConversations;
+  final bool isSending;
+  final bool isLoadingConversations;
+  final bool isLoadingMessages;
+  final String? error;
 
-final emailToneProvider = StateProvider<String>((ref) => 'Professional');
-
-class BotWorkspaceState {
-  final DesignDecisionResult designResult;
-  final EmailPolishResult emailResult;
-  final ResumePolishResult resumeResult;
-  final List<BotMessage> chatMessages;
-  final bool isGenerating;
-
-  const BotWorkspaceState({
-    required this.designResult,
-    required this.emailResult,
-    required this.resumeResult,
-    required this.chatMessages,
-    this.isGenerating = false,
+  const BotState({
+    this.selectedTopic = AiTopic.systemDesign,
+    this.activeConversation,
+    this.messages = const [],
+    this.conversations = const [],
+    this.totalConversations = 0,
+    this.isSending = false,
+    this.isLoadingConversations = false,
+    this.isLoadingMessages = false,
+    this.error,
   });
 
-  BotWorkspaceState copyWith({
-    DesignDecisionResult? designResult,
-    EmailPolishResult? emailResult,
-    ResumePolishResult? resumeResult,
-    List<BotMessage>? chatMessages,
-    bool? isGenerating,
+  BotState copyWith({
+    AiTopic? selectedTopic,
+    AiConversationModel? activeConversation,
+    bool clearActiveConversation = false,
+    List<AiMessageModel>? messages,
+    List<AiConversationModel>? conversations,
+    int? totalConversations,
+    bool? isSending,
+    bool? isLoadingConversations,
+    bool? isLoadingMessages,
+    String? error,
+    bool clearError = false,
   }) {
-    return BotWorkspaceState(
-      designResult: designResult ?? this.designResult,
-      emailResult: emailResult ?? this.emailResult,
-      resumeResult: resumeResult ?? this.resumeResult,
-      chatMessages: chatMessages ?? this.chatMessages,
-      isGenerating: isGenerating ?? this.isGenerating,
+    return BotState(
+      selectedTopic: selectedTopic ?? this.selectedTopic,
+      activeConversation: clearActiveConversation
+          ? null
+          : (activeConversation ?? this.activeConversation),
+      messages: messages ?? this.messages,
+      conversations: conversations ?? this.conversations,
+      totalConversations: totalConversations ?? this.totalConversations,
+      isSending: isSending ?? this.isSending,
+      isLoadingConversations:
+          isLoadingConversations ?? this.isLoadingConversations,
+      isLoadingMessages: isLoadingMessages ?? this.isLoadingMessages,
+      error: clearError ? null : (error ?? this.error),
     );
   }
 }
 
-class BotNotifier extends StateNotifier<BotWorkspaceState> {
-  BotNotifier() : super(_initialState);
+class BotNotifier extends StateNotifier<BotState> {
+  final ApiClient _apiClient;
+  final bool _isDemo;
+  final bool _isAuthenticated;
 
-  static const BotWorkspaceState _initialState = BotWorkspaceState(
-    designResult: DesignDecisionResult(
-      title: 'ADR-014: Static Edge Hosting for Portfolio Projects',
-      recommendation: 'Next.js Static Export (output: "export") + CDN Cache',
-      summary:
-          'For student and developer portfolios with mostly read-heavy content, pre-rendering HTML at build time eliminates server cold starts and keeps hosting free while keeping SEO strong.',
-      pros: [
-        'Sub-50ms TTFB from global edge CDN nodes',
-        'Zero runtime server crashes or scaling bills',
-        'Predictable CI builds with React & Next.js presets',
-      ],
-      tradeoffs: [
-        'No server-side API routes or request-time SSR',
-        'Dynamic mutations must call external APIs directly',
-        'Rebuild required when static content changes',
-      ],
-      stack: ['Next.js 15', 'Static Export', 'Edge CDN', 'GitHub Actions'],
-    ),
-    emailResult: EmailPolishResult(
-      tone: 'Professional',
-      subject: 'Application Follow-Up — Software Engineering Intern (Alex Rivera)',
-      body:
-          'Hi Sarah,\n\nI hope your week is going well. I wanted to briefly follow up on my application for the Software Engineering Intern role submitted last Tuesday.\n\nSince applying, I shipped a static Next.js algorithm visualizer (algo-visualizer.sora.app) that focuses on 60fps canvas rendering and step-by-step pathfinding debugging. I would love to bring that same product focus to your engineering team.\n\nPlease let me know if there is any additional information I can share. Thank you for your time!\n\nBest regards,\nAlex Rivera',
-      improvements: [
-        'Strengthened subject line with role and name',
-        'Replaced generic check-in with concrete shipped proof',
-        'Tightened closing paragraph for clarity and warmth',
-      ],
-    ),
-    resumeResult: ResumePolishResult(
-      targetRole: 'Software Engineer — Frontend / Full-Stack',
-      atsScore: 86,
-      matchedKeywords: ['React', 'Next.js', 'TypeScript', 'REST API', 'CI/CD', 'Git'],
-      missingKeywords: ['Playwright', 'Web Accessibility', 'Telemetry'],
-      rewrites: [
-        ResumeBulletRewrite(
-          before: 'Built a web app with React and deployed it online.',
-          after:
-              'Architected a static React SPA served via edge CDN, achieving 100 Lighthouse Performance and supporting 4.8K+ monthly active users.',
-          impactNote: 'Added architecture verb + measurable metrics',
+  BotNotifier(
+    this._apiClient, {
+    this._isDemo = false,
+    this._isAuthenticated = false,
+  }) : super(const BotState()) {
+    if (_isDemo) {
+      _loadDemoData();
+    } else if (_isAuthenticated) {
+      fetchConversations();
+    }
+  }
+
+  void _loadDemoData() {
+    final now = DateTime.now();
+    final conv = AiConversationModel(
+      id: 'demo-conv-1',
+      title: 'SQLite vs Postgres for contest reminders',
+      topic: AiTopic.systemDesign,
+      createdAt: now.subtract(const Duration(minutes: 10)),
+      updatedAt: now.subtract(const Duration(minutes: 2)),
+    );
+    state = state.copyWith(
+      selectedTopic: AiTopic.systemDesign,
+      activeConversation: conv,
+      conversations: [conv],
+      totalConversations: 1,
+      messages: [
+        AiMessageModel(
+          id: 'dm-1',
+          conversationId: conv.id,
+          role: 'user',
+          content:
+              'Should I use SQLite or Postgres for my contest reminder scheduler?',
+          createdAt: now.subtract(const Duration(minutes: 5)),
         ),
-        ResumeBulletRewrite(
-          before: 'Fixed bugs in the API and improved database speed.',
-          after:
-              'Optimized REST API endpoints and query indexing, reducing p95 response latency by 38% across peak contest scheduling traffic.',
-          impactNote: 'Replaced vague phrasing with p95 latency impact',
+        AiMessageModel(
+          id: 'dm-2',
+          conversationId: conv.id,
+          role: 'assistant',
+          content:
+              'Go with Postgres if multiple workers schedule and trigger reminders concurrently; SQLite shines for single-node prototypes or local mobile caching.\n\n'
+              '- Use advisory locks or SKIP LOCKED in Postgres for safe cron polling.\n'
+              '- Cache upcoming contests locally in Flutter for instant offline display.',
+          model: 'openai/gpt-oss-20b',
+          createdAt: now.subtract(const Duration(minutes: 4)),
         ),
       ],
-    ),
-    chatMessages: [
-      BotMessage(
-        id: 'bm-1',
-        isUser: false,
-        text:
-            'Hi Alex! I am Sora AI. Pick a workflow above to generate Architecture Decision Records, polish recruiter emails, optimize your resume for ATS, or ask any engineering question right here.',
-        timestamp: '10:00',
-        bulletHighlights: [
-          'Compare architecture trade-offs & ADRs',
-          'Rewrite emails with tone control',
-          'Score & polish resume bullets',
-        ],
-      ),
-      BotMessage(
-        id: 'bm-2',
-        isUser: true,
-        text: 'Should I use SQLite or Postgres for my contest reminder scheduler?',
-        timestamp: '10:04',
-      ),
-      BotMessage(
-        id: 'bm-3',
-        isUser: false,
-        text:
-            'Go with Postgres if multiple workers schedule and trigger push reminders concurrently; SQLite shines for single-node prototypes or local mobile caching.',
-        timestamp: '10:04',
-        bulletHighlights: [
-          'Use advisory locks / SKIP LOCKED in Postgres for safe cron polling',
-          'Cache upcoming contests locally in Flutter for instant offline display',
-        ],
-      ),
-    ],
+    );
+  }
+
+  void selectTopic(AiTopic topic) {
+    if (state.selectedTopic == topic) return;
+    // When switching topics without an active conversation, keep it fresh.
+    if (state.activeConversation != null &&
+        state.activeConversation!.topic != topic) {
+      state = state.copyWith(
+        selectedTopic: topic,
+        clearActiveConversation: true,
+        messages: const [],
+        clearError: true,
+      );
+    } else {
+      state = state.copyWith(selectedTopic: topic, clearError: true);
+    }
+  }
+
+  void startNewChat({AiTopic? topic}) {
+    state = state.copyWith(
+      selectedTopic: topic ?? state.selectedTopic,
+      clearActiveConversation: true,
+      messages: const [],
+      clearError: true,
+    );
+  }
+
+  /// GET /api/v1/ai/conversations (auth)
+  Future<void> fetchConversations({int limit = 20, int offset = 0}) async {
+    if (_isDemo) {
+      return;
+    }
+    if (!_isAuthenticated) {
+      state = state.copyWith(
+        conversations: const [],
+        totalConversations: 0,
+        isLoadingConversations: false,
+      );
+      return;
+    }
+
+    state = state.copyWith(isLoadingConversations: true, clearError: true);
+    try {
+      final response = await _apiClient.get(
+        ApiConstants.aiConversations,
+        queryParameters: {'limit': limit, 'offset': offset},
+      );
+      if (response.statusCode == 200) {
+        final data = response.data as Map<String, dynamic>;
+        final rawList = data['conversations'] as List<dynamic>? ?? [];
+        final conversations = rawList
+            .whereType<Map<String, dynamic>>()
+            .map(AiConversationModel.fromJson)
+            .toList();
+        final total =
+            (data['total'] as num?)?.toInt() ?? conversations.length;
+        state = state.copyWith(
+          conversations: conversations,
+          totalConversations: total,
+          isLoadingConversations: false,
+        );
+      } else {
+        state = state.copyWith(
+          isLoadingConversations: false,
+          error: 'Failed to load conversations',
+        );
+      }
+    } catch (e) {
+      state = state.copyWith(
+        isLoadingConversations: false,
+        error: ApiClient.getErrorMessage(e),
+      );
+    }
+  }
+
+  /// GET /api/v1/ai/conversations/:id (auth)
+  Future<String?> loadConversation(String conversationId) async {
+    if (_isDemo) {
+      return null;
+    }
+
+    state = state.copyWith(isLoadingMessages: true, clearError: true);
+    try {
+      final response = await _apiClient.get(
+        ApiConstants.aiConversationById(conversationId),
+      );
+      if (response.statusCode == 200) {
+        final detail = AiConversationDetail.fromJson(
+          response.data as Map<String, dynamic>,
+        );
+        state = state.copyWith(
+          selectedTopic: detail.conversation.topic,
+          activeConversation: detail.conversation,
+          messages: detail.messages,
+          isLoadingMessages: false,
+        );
+        return null;
+      }
+      final msg = 'Failed to load conversation';
+      state = state.copyWith(isLoadingMessages: false, error: msg);
+      return msg;
+    } catch (e) {
+      final msg = ApiClient.getErrorMessage(e);
+      state = state.copyWith(isLoadingMessages: false, error: msg);
+      return msg;
+    }
+  }
+
+  /// POST /api/v1/ai/chat (auth)
+  Future<String?> sendMessage(String rawText) async {
+    final text = rawText.trim();
+    if (text.isEmpty) return null;
+    if (text.length > 4000) {
+      const msg = 'Message must be 4000 characters or fewer';
+      state = state.copyWith(error: msg);
+      return msg;
+    }
+
+    if (_isDemo) {
+      final now = DateTime.now();
+      final conv = state.activeConversation ??
+          AiConversationModel(
+            id: 'demo-conv-${now.millisecondsSinceEpoch}',
+            title: text.length > 60 ? '${text.substring(0, 59)}…' : text,
+            topic: state.selectedTopic,
+            createdAt: now,
+            updatedAt: now,
+          );
+      final userMsg = AiMessageModel(
+        id: 'du-${now.millisecondsSinceEpoch}',
+        conversationId: conv.id,
+        role: 'user',
+        content: text,
+        createdAt: now,
+      );
+      final aiMsg = AiMessageModel(
+        id: 'da-${now.millisecondsSinceEpoch + 1}',
+        conversationId: conv.id,
+        role: 'assistant',
+        content:
+            '(Demo mode) Connect to the backend with GROQ_API_KEY configured to get live ${state.selectedTopic.label} guidance for: "$text".',
+        model: 'demo',
+        createdAt: now,
+      );
+      final updatedConvs = [
+        conv,
+        ...state.conversations.where((c) => c.id != conv.id),
+      ];
+      state = state.copyWith(
+        activeConversation: conv,
+        messages: [...state.messages, userMsg, aiMsg],
+        conversations: updatedConvs,
+        totalConversations: updatedConvs.length,
+        clearError: true,
+      );
+      return null;
+    }
+
+    // Optimistic user bubble while waiting for Groq
+    final tempId = 'temp-${DateTime.now().millisecondsSinceEpoch}';
+    final optimisticMsg = AiMessageModel(
+      id: tempId,
+      conversationId: state.activeConversation?.id ?? '',
+      role: 'user',
+      content: text,
+      createdAt: DateTime.now(),
+    );
+
+    final previousMessages = state.messages;
+    state = state.copyWith(
+      messages: [...previousMessages, optimisticMsg],
+      isSending: true,
+      clearError: true,
+    );
+
+    try {
+      final body = <String, dynamic>{
+        'message': text,
+        if (state.activeConversation != null)
+          'conversation_id': state.activeConversation!.id
+        else
+          'topic': state.selectedTopic.apiValue,
+      };
+
+      final response = await _apiClient.post(
+        ApiConstants.aiChat,
+        data: body,
+        options: Options(receiveTimeout: const Duration(seconds: 45)),
+      );
+
+      if (response.statusCode == 200) {
+        final chatRes = AiChatResponse.fromJson(
+          response.data as Map<String, dynamic>,
+        );
+        final updatedConvs = [
+          chatRes.conversation,
+          ...state.conversations.where((c) => c.id != chatRes.conversation.id),
+        ];
+        state = state.copyWith(
+          activeConversation: chatRes.conversation,
+          selectedTopic: chatRes.conversation.topic,
+          messages: [
+            ...previousMessages,
+            chatRes.userMessage,
+            chatRes.assistantMessage,
+          ],
+          conversations: updatedConvs,
+          totalConversations: updatedConvs.length > state.totalConversations
+              ? updatedConvs.length
+              : state.totalConversations,
+          isSending: false,
+          clearError: true,
+        );
+        return null;
+      }
+
+      const msg = 'Failed to get AI response';
+      state = state.copyWith(
+        messages: previousMessages,
+        isSending: false,
+        error: msg,
+      );
+      return msg;
+    } catch (e) {
+      // Backend only persists after Groq succeeds, so roll back optimistic bubble
+      final msg = ApiClient.getErrorMessage(e);
+      state = state.copyWith(
+        messages: previousMessages,
+        isSending: false,
+        error: msg,
+      );
+      return msg;
+    }
+  }
+
+  /// DELETE /api/v1/ai/conversations/:id (auth)
+  Future<String?> deleteConversation(String conversationId) async {
+    if (_isDemo) {
+      final updated =
+          state.conversations.where((c) => c.id != conversationId).toList();
+      final isActive = state.activeConversation?.id == conversationId;
+      state = state.copyWith(
+        conversations: updated,
+        totalConversations: updated.length,
+        clearActiveConversation: isActive,
+        messages: isActive ? const [] : state.messages,
+      );
+      return null;
+    }
+
+    try {
+      final response = await _apiClient.delete(
+        ApiConstants.aiConversationById(conversationId),
+      );
+      if (response.statusCode == 200) {
+        final updated =
+            state.conversations.where((c) => c.id != conversationId).toList();
+        final isActive = state.activeConversation?.id == conversationId;
+        state = state.copyWith(
+          conversations: updated,
+          totalConversations:
+              state.totalConversations > 0 ? state.totalConversations - 1 : 0,
+          clearActiveConversation: isActive,
+          messages: isActive ? const [] : state.messages,
+        );
+        return null;
+      }
+      return 'Failed to delete conversation';
+    } catch (e) {
+      return ApiClient.getErrorMessage(e);
+    }
+  }
+}
+
+final botProvider = StateNotifierProvider<BotNotifier, BotState>((ref) {
+  final apiClient = ref.watch(apiClientProvider);
+  final isDemo = ref.watch(demoModeProvider);
+  final token = ref.watch(authProvider.select((s) => s.token));
+  return BotNotifier(
+    apiClient,
+    isDemo: isDemo,
+    isAuthenticated: token != null && token.isNotEmpty,
   );
-
-  void generateDesignDecision(String prompt) {
-    final trimmed = prompt.trim();
-    if (trimmed.isEmpty) return;
-
-    state = state.copyWith(
-      designResult: DesignDecisionResult(
-        title: 'ADR: $trimmed',
-        recommendation: 'Start Simple, Isolate Boundaries Early',
-        summary:
-            'Based on "$trimmed", prefer a modular monolith with clear interface contracts before introducing distributed services. Keep deployment static where possible for speed and reliability.',
-        pros: [
-          'Faster iteration with lower operational overhead',
-          'Clear upgrade path if scale bottlenecks appear',
-          'Easier end-to-end testing and debugging',
-        ],
-        tradeoffs: [
-          'Requires discipline to keep module boundaries clean',
-          'Single deployment unit until traffic justifies splitting',
-        ],
-        stack: ['Modular Architecture', 'Typed API', 'Automated CI', 'Metrics'],
-      ),
-    );
-  }
-
-  void polishEmail({required String draft, required String tone}) {
-    final trimmed = draft.trim();
-    if (trimmed.isEmpty) return;
-
-    final greeting = tone == 'Friendly' ? 'Hey there,' : 'Hi Team,';
-    final signoff = tone == 'Concise' ? 'Best,\nAlex' : 'Best regards,\nAlex Rivera';
-
-    state = state.copyWith(
-      emailResult: EmailPolishResult(
-        tone: tone,
-        subject: '[$tone] Polished Follow-Up — Sora Portfolio & Update',
-        body: '$greeting\n\n$trimmed\n\nI would really appreciate your thoughts and am happy to share more context or hop on a quick call.\n\n$signoff',
-        improvements: [
-          'Adjusted opening & closing for "$tone" tone',
-          'Improved readability with concise paragraph spacing',
-          'Added a clear, low-friction call to action',
-        ],
-      ),
-    );
-  }
-
-  void polishResume({required String role, required String bullet}) {
-    final trimmed = bullet.trim();
-    if (trimmed.isEmpty) return;
-
-    final newRewrite = ResumeBulletRewrite(
-      before: trimmed,
-      after:
-          'Engineered and delivered "$trimmed" with automated testing and performance profiling, improving user workflow efficiency by 30%.',
-      impactNote: 'Elevated action verb + added quantified outcome',
-    );
-
-    state = state.copyWith(
-      resumeResult: ResumePolishResult(
-        targetRole: role.trim().isEmpty ? state.resumeResult.targetRole : role.trim(),
-        atsScore: 91,
-        matchedKeywords: const ['React', 'Next.js', 'Flutter', 'TypeScript', 'REST API', 'CI/CD'],
-        missingKeywords: const ['Observability', 'E2E Testing'],
-        rewrites: [newRewrite, ...state.resumeResult.rewrites],
-      ),
-    );
-  }
-
-  void sendChatMessage(String text) {
-    final trimmed = text.trim();
-    if (trimmed.isEmpty) return;
-
-    final userMsg = BotMessage(
-      id: 'bm-u-${DateTime.now().millisecondsSinceEpoch}',
-      isUser: true,
-      text: trimmed,
-      timestamp: 'now',
-    );
-
-    final aiMsg = BotMessage(
-      id: 'bm-a-${DateTime.now().millisecondsSinceEpoch + 1}',
-      isUser: false,
-      text:
-          'Great question! For "$trimmed", here is a quick structured recommendation you can apply right away:',
-      timestamp: 'now',
-      bulletHighlights: const [
-        'Define the constraint first (latency, cost, or speed to ship)',
-        'Draft a lightweight ADR in Sora AI so teammates understand the why',
-        'Measure with one concrete metric before optimizing further',
-      ],
-    );
-
-    state = state.copyWith(
-      chatMessages: [...state.chatMessages, userMsg, aiMsg],
-    );
-  }
-}
-
-final botProvider = StateNotifierProvider<BotNotifier, BotWorkspaceState>((ref) {
-  return BotNotifier();
 });
