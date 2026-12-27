@@ -1,38 +1,38 @@
 import 'package:flutter/material.dart';
 
-/// Centralized Warm Neobrutalism (Brutalist Pop) design tokens from design.md.
+/// Centralized Neobrutalism design tokens (Cobalt & Sunflower, light theme).
 class AppTheme {
   // Brand Palette (Primary)
-  static const Color backgroundColor = Color(0xFFFDF8E6); // --color-background
-  static const Color surfaceColor = Color(0xFFFFF9E8); // --color-surface
-  static const Color foregroundColor = Color(0xFF321D12); // --color-foreground
-  static const Color primaryColor = Color(0xFFA35627); // --color-primary
-  static const Color primaryHover = Color(0xFF873F1D); // --color-primary-hover
-  static const Color secondaryColor = Color(0xFFECB580); // --color-secondary
-  static const Color accentColor = Color(0xFFDCA16D); // --color-accent
+  static const Color backgroundColor = Color(0xFFF7F5EF); // --color-background
+  static const Color surfaceColor = Color(0xFFFFFFFF); // --color-surface
+  static const Color foregroundColor = Color(0xFF16161D); // --color-foreground
+  static const Color primaryColor = Color(0xFF3D4BE0); // --color-primary
+  static const Color primaryHover = Color(0xFF2E39B8); // --color-primary-hover
+  static const Color secondaryColor = Color(0xFFFFD23F); // --color-secondary
+  static const Color accentColor = Color(0xFFFF7A59); // --color-accent
 
   // Supporting Colors
   static const Color textPrimary = foregroundColor;
-  static const Color textSecondary = Color(0xFF8A7769); // --color-muted
+  static const Color textSecondary = Color(0xFF5C5B66); // --color-muted
   static const Color borderColor = foregroundColor; // --color-border
   static const Color cardColor = surfaceColor;
-  static const Color primarySoft = Color(0xFFF4E8CF); // --color-soft
-  static const Color softColor = Color(0xFFF4E8CF); // --color-soft
+  static const Color primarySoft = Color(0xFFE7E9FF); // --color-soft
+  static const Color softColor = Color(0xFFE7E9FF); // --color-soft
   static const Color whiteColor = Color(0xFFFFFFFF);
-  static const Color successColor = Color(0xFF477A46); // --color-success
-  static const Color warningColor = Color(0xFFC47B27); // --color-warning
-  static const Color errorColor = Color(0xFFB83B32); // --color-danger
-  static const Color codeSurface = Color(0xFF26160E); // Deep espresso terminal
+  static const Color successColor = Color(0xFF18794E); // --color-success
+  static const Color warningColor = Color(0xFFA85B00); // --color-warning
+  static const Color errorColor = Color(0xFFCC2F3C); // --color-danger
+  static const Color codeSurface = Color(0xFF1A1B26); // Deep navy terminal
 
   // Optional pop accents (use sparingly)
-  static const Color limeAccent = Color(0xFFC8F169);
-  static const Color electricBlue = Color(0xFF4D9FFF);
+  static const Color limeAccent = Color(0xFFC6F45D);
+  static const Color electricBlue = Color(0xFF4CC9F0);
 
   // Soft tinted semantic surfaces
-  static const Color successSoft = Color(0xFFE3EFE2);
-  static const Color warningSoft = Color(0xFFFAEAD4);
-  static const Color errorSoft = Color(0xFFF8DFDD);
-  static const Color secondarySoft = Color(0xFFFAECDB);
+  static const Color successSoft = Color(0xFFDDF3E6);
+  static const Color warningSoft = Color(0xFFFFEDC2);
+  static const Color errorSoft = Color(0xFFFFE2E4);
+  static const Color secondarySoft = Color(0xFFFFF3C2);
 
   // Radii from design.md
   static const double radiusCard = 12;

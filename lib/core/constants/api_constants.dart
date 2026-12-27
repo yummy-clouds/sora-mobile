@@ -29,4 +29,41 @@ class ApiConstants {
   static const String aiChat = '/ai/chat';
   static const String aiConversations = '/ai/conversations';
   static String aiConversationById(String id) => '/ai/conversations/$id';
+
+  // Posts & Media endpoints
+  static const String posts = '/posts';
+  static const String savedPosts = '/posts/saved';
+  static const String postMedia = '/posts/media';
+  static String postById(String id) => '/posts/$id';
+  static String postLike(String id) => '/posts/$id/like';
+  static String postSave(String id) => '/posts/$id/save';
+  static String postShare(String id) => '/posts/$id/share';
+  static String postReshare(String id) => '/posts/$id/reshare';
+  static String postComments(String id) => '/posts/$id/comments';
+  static String postCommentById(String postId, String commentId) =>
+      '/posts/$postId/comments/$commentId';
+  static String postCommentReplies(String postId, String commentId) =>
+      '/posts/$postId/comments/$commentId/replies';
+
+  /// Base server origin without trailing `/api/v1` (used for `/uploads/...`).
+  static String get serverOrigin {
+    final trimmed = baseUrl.replaceAll(RegExp(r'/+$'), '');
+    if (trimmed.endsWith('/api/v1')) {
+      return trimmed.substring(0, trimmed.length - '/api/v1'.length);
+    }
+    return trimmed;
+  }
+
+  /// Resolves relative media paths like `/uploads/abc.png` against server origin.
+  static String resolveMediaUrl(String? rawUrl) {
+    final url = (rawUrl ?? '').trim();
+    if (url.isEmpty) return '';
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      return url;
+    }
+    if (url.startsWith('/')) {
+      return '$serverOrigin$url';
+    }
+    return '$serverOrigin/$url';
+  }
 }

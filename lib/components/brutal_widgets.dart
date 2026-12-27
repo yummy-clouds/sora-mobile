@@ -117,22 +117,6 @@ class SoraLogoMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: AppTheme.backgroundColor,
-        borderRadius: BorderRadius.circular(8),
-        border: bordered
-            ? Border.all(color: AppTheme.borderColor, width: 2)
-            : null,
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Image.asset(
-        'lib/assets/logo.jpg',
-        fit: BoxFit.contain,
-        semanticLabel: 'Sora logo',
-      ),
-    );
+    return Container();
   }
 }

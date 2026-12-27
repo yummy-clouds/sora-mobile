@@ -124,14 +124,13 @@ class NavigationShell extends StatelessWidget {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         titleSpacing: 16,
-        // Sora name on top left with company logo right next to it
         title: GestureDetector(
           onTap: () => context.go('/home'),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: const [
               Text(
-                'Sora',
+                'sora',
                 style: TextStyle(
                   fontSize: 24,
                   fontWeight: FontWeight.w800,
@@ -139,8 +138,6 @@ class NavigationShell extends StatelessWidget {
                   color: AppTheme.foregroundColor,
                 ),
               ),
-              SizedBox(width: 8),
-              SoraLogoMark(size: 32, bordered: true),
             ],
           ),
         ),
