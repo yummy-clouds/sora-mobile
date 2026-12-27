@@ -66,4 +66,23 @@ class ApiConstants {
     }
     return '$serverOrigin/$url';
   }
+
+  // Cloud / Deployment provider endpoint
+  static const String cloudProvider = '/cloud/provider';
+
+  // GitHub connection endpoints
+  static const String githubAuthUrl = '/github/auth-url';
+  static const String githubCallback = '/github/callback';
+  static const String githubConnect = '/github/connect';
+  static const String githubStatus = '/github/status';
+  static const String githubRepos = '/github/repos';
+  static const String githubDisconnect = '/github';
+
+  // Projects & Deployments endpoints
+  static const String projects = '/projects';
+  static String projectById(String id) => '/projects/$id';
+  static String projectDeploy(String id) => '/projects/$id/deploy';
+  static String projectDeployments(String id) => '/projects/$id/deployments';
+  static String deploymentById(String id) => '/deployments/$id';
+  static String deploymentCancel(String id) => '/deployments/$id/cancel';
 }

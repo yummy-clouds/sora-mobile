@@ -105,8 +105,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final connections = ref.watch(connectionsProvider);
     final userPostsAsync = ref.watch(userPostsProvider(profile.username));
     final savedPosts = ref.watch(homeFeedProvider.select((s) => s.savedPosts));
-    final projects = ref.watch(projectsProvider);
-    final connectedCount = connections.where((c) => c.isConnected).length;
+    final projects = ref.watch(projectsProvider.select((s) => s.projects));
+    final githubStatus =
+        ref.watch(projectsProvider.select((s) => s.githubStatus));
+    final connectedCount = connections.where((c) => c.id != 'github' && c.isConnected).length +
+        (githubStatus.connected ? 1 : 0);
     final postsCount = userPostsAsync.valueOrNull?.length ?? 0;
 
     return SingleChildScrollView(
@@ -350,6 +353,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     spacing: 8,
                     runSpacing: 8,
                     children: connections.map((c) {
+                      final connected =
+                          c.id == 'github' ? githubStatus.connected : c.isConnected;
                       return InkWell(
                         onTap: isOwner ? () => context.push('/connections') : null,
                         borderRadius: BorderRadius.circular(10),
@@ -359,12 +364,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             vertical: 8,
                           ),
                           decoration: BoxDecoration(
-                            color: c.isConnected
+                            color: connected
                                 ? c.accentColor.withValues(alpha: 0.1)
                                 : AppTheme.backgroundColor,
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(
-                              color: c.isConnected
+                              color: connected
                                   ? c.accentColor.withValues(alpha: 0.35)
                                   : AppTheme.borderColor,
                             ),
@@ -375,7 +380,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               Icon(
                                 c.icon,
                                 size: 15,
-                                color: c.isConnected
+                                color: connected
                                     ? c.accentColor
                                     : AppTheme.textSecondary,
                               ),
@@ -385,12 +390,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
-                                  color: c.isConnected
+                                  color: connected
                                       ? AppTheme.textPrimary
                                       : AppTheme.textSecondary,
                                 ),
                               ),
-                              if (c.isConnected) ...[
+                              if (connected) ...[
                                 const SizedBox(width: 4),
                                 const Icon(
                                   Icons.check_circle,
@@ -507,7 +512,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                         subtitle: Text(
-                          '${proj.frameworkLabel} ${proj.staticModeLabel} • ${proj.liveUrl}',
+                          '${proj.frameworkLabel} ${proj.staticModeLabel}${proj.resolvedLiveUrl.isNotEmpty ? " • ${proj.resolvedLiveUrl}" : ""}',
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 12),
                         ),

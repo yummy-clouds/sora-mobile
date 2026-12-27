@@ -3,6 +3,7 @@ import 'package:sora/core/constants/api_constants.dart';
 import 'package:sora/core/theme/app_theme.dart';
 import 'package:sora/features/home/model/post_model.dart';
 import 'package:sora/features/profile/models/profile_model.dart';
+import 'package:sora/features/projects/model/project_model.dart';
 import 'package:sora/features/profile/models/social_link_model.dart';
 import 'package:sora/features/auth/models/user_model.dart';
 import 'package:sora/features/bot/model/bot_model.dart';
@@ -336,6 +337,98 @@ void main() {
         normalizePostTags([' #Flutter ', 'flutter', 'GO', '', '##NextJS', 'go']),
         ['flutter', 'go', 'nextjs'],
       );
+    });
+
+    test('CloudProviderInfo, GitHubConnectionStatus, and GitHubRepoModel parsing', () {
+      final aws = CloudProviderInfo.fromJson({'provider': 'aws'});
+      expect(aws.displayName, 'AWS (S3 + EC2)');
+      expect(aws.shortBadge, 'AWS');
+      expect(aws.ephemeralBuildEnabled, isTrue);
+
+      final gcp = CloudProviderInfo.fromJson({'cloud_provider': 'gcp'});
+      expect(gcp.displayName, 'GCP (GCS + GCE)');
+      expect(gcp.shortBadge, 'GCP');
+      expect(gcp.ephemeralBuildEnabled, isTrue);
+
+      final local = CloudProviderInfo.fromJson({'provider': 'local'});
+      expect(local.displayName, 'Local Disk (/sites)');
+      expect(local.ephemeralBuildEnabled, isFalse);
+
+      final gh = GitHubConnectionStatus.fromJson({
+        'connected': true,
+        'github_username': 'octocat',
+        'avatar_url': 'https://avatars.githubusercontent.com/u/1',
+      });
+      expect(gh.connected, isTrue);
+      expect(gh.username, 'octocat');
+
+      final repo = GitHubRepoModel.fromJson({
+        'id': 42,
+        'name': 'portfolio',
+        'full_name': 'octocat/portfolio',
+        'default_branch': 'main',
+        'clone_url': 'https://github.com/octocat/portfolio.git',
+        'private': false,
+      });
+      expect(repo.fullName, 'octocat/portfolio');
+      expect(repo.defaultBranch, 'main');
+    });
+
+    test('ProjectModel and DeploymentModel parsing for direct_storage and ephemeral_vm', () {
+      final dep = DeploymentModel.fromJson({
+        'id': 'dep-1',
+        'project_id': 'proj-1',
+        'status': 'live',
+        'deploy_mode': 'ephemeral_vm',
+        'cloud_provider': 'aws',
+        'branch': 'main',
+        'commit_sha': 'a1b2c3d4e5f6',
+        'live_url': '/sites/my-app',
+        'logs': '[10:00:01] Cloning repo...\n[10:00:20] Build complete',
+        'started_at': '2026-12-27T10:00:00Z',
+        'finished_at': '2026-12-27T10:00:25Z',
+      });
+      expect(dep.status, DeploymentStatus.live);
+      expect(dep.deployMode, DeployMode.ephemeralVm);
+      expect(dep.shortCommit, 'a1b2c3d');
+      expect(dep.durationLabel, '25s');
+      expect(dep.logLines.length, 2);
+      expect(dep.resolvedLiveUrl, '${ApiConstants.serverOrigin}/sites/my-app');
+
+      final project = ProjectModel.fromJson({
+        'id': 'proj-1',
+        'name': 'my-app',
+        'repo_url': 'https://github.com/octocat/my-app.git',
+        'branch': 'main',
+        'framework': 'nextjs',
+        'build_command': 'next build',
+        'output_dir': 'out',
+        'deploy_mode': 'ephemeral_vm',
+        'cloud_provider': 'aws',
+        'env_vars': {'NEXT_PUBLIC_API': 'https://api.example.com'},
+        'latest_deployment': {
+          'id': 'dep-1',
+          'project_id': 'proj-1',
+          'status': 'live',
+          'deploy_mode': 'ephemeral_vm',
+          'live_url': 'https://bucket.s3.amazonaws.com/sites/my-app/index.html',
+        },
+      });
+      expect(project.framework, ProjectFramework.nextjs);
+      expect(project.displayRepo, 'octocat/my-app');
+      expect(project.staticModeLabel, 'Ephemeral VM');
+      expect(project.envVars['NEXT_PUBLIC_API'], 'https://api.example.com');
+      expect(project.resolvedLiveUrl, 'https://bucket.s3.amazonaws.com/sites/my-app/index.html');
+
+      final staticProj = ProjectModel.fromJson({
+        'id': 'proj-2',
+        'name': 'plain-site',
+        'framework': 'static',
+        'deploy_mode': 'direct_storage',
+        'status': 'live',
+      });
+      expect(staticProj.framework, ProjectFramework.staticSite);
+      expect(staticProj.staticModeLabel, 'Direct Storage');
     });
   });
 
