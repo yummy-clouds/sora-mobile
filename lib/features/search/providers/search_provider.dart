@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/api_constants.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../home/model/post_model.dart';
+import '../../home/providers/home_provider.dart';
 import '../../profile/models/profile_model.dart';
 import '../../profile/models/social_link_model.dart';
 
@@ -96,4 +98,45 @@ final searchUsersProvider = FutureProvider<List<ProfileModel>>((ref) async {
         .toList();
   }
   return [];
+});
+
+/// Searches posts via `GET /api/v1/posts` using `q=...` or `tag=...` when starting with `#`.
+final searchPostsProvider = FutureProvider<List<PostModel>>((ref) async {
+  final rawQuery = ref.watch(searchQueryProvider).trim();
+  final isDemo = ref.watch(demoModeProvider);
+
+  if (isDemo) {
+    final posts = ref.watch(homeFeedProvider.select((s) => s.posts));
+    if (rawQuery.isEmpty) return posts;
+    if (rawQuery.startsWith('#')) {
+      final tag = rawQuery.replaceAll(RegExp(r'^#+'), '').toLowerCase();
+      return posts.where((p) => p.tags.any((t) => t.contains(tag))).toList();
+    }
+    final q = rawQuery.toLowerCase();
+    return posts
+        .where((p) =>
+            p.title.toLowerCase().contains(q) ||
+            p.content.toLowerCase().contains(q) ||
+            p.authorUsername.toLowerCase().contains(q) ||
+            p.tags.any((t) => t.contains(q)))
+        .toList();
+  }
+
+  final apiClient = ref.watch(apiClientProvider);
+  final queryParams = <String, dynamic>{'limit': 20, 'offset': 0};
+  if (rawQuery.startsWith('#')) {
+    final tag = rawQuery.replaceAll(RegExp(r'^#+'), '').toLowerCase();
+    if (tag.isNotEmpty) queryParams['tag'] = tag;
+  } else if (rawQuery.isNotEmpty) {
+    queryParams['q'] = rawQuery;
+  }
+
+  final response = await apiClient.get(
+    ApiConstants.posts,
+    queryParameters: queryParams,
+  );
+  if (response.statusCode == 200) {
+    return PostListResponse.fromJson(response.data).posts;
+  }
+  return const [];
 });

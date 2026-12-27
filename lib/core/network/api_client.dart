@@ -92,6 +92,28 @@ class ApiClient {
     );
   }
 
+  Future<Response> postMultipart(
+    String path, {
+    required FormData formData,
+    ProgressCallback? onSendProgress,
+    Options? options,
+  }) async {
+    final mergedHeaders = <String, dynamic>{
+      ...?options?.headers,
+      'Content-Type': 'multipart/form-data',
+    };
+    return await _dio.post(
+      path,
+      data: formData,
+      onSendProgress: onSendProgress,
+      options: (options ?? Options()).copyWith(
+        headers: mergedHeaders,
+        sendTimeout: options?.sendTimeout ?? const Duration(seconds: 30),
+        receiveTimeout: options?.receiveTimeout ?? const Duration(seconds: 30),
+      ),
+    );
+  }
+
   static String getErrorMessage(dynamic error) {
     if (error is DioException) {
       if (error.response?.data is Map && error.response?.data['error'] != null) {

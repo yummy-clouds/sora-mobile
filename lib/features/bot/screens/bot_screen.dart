@@ -278,7 +278,7 @@ class _BotScreenState extends ConsumerState<BotScreen> {
                           ),
                           Text(
                             botState.activeConversation?.title ??
-                                'System design & tech stack via Groq',
+                                'System design & tech stack',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(

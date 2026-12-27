@@ -8,8 +8,10 @@ import '../features/auth/screens/login_screen.dart';
 import '../features/auth/screens/register_screen.dart';
 import '../features/bot/screens/bot_screen.dart';
 import '../features/contests/screens/contests_screen.dart';
+import '../features/home/model/post_model.dart';
 import '../features/home/screens/create_post_screen.dart';
 import '../features/home/screens/home_screen.dart';
+import '../features/home/screens/post_detail_screen.dart';
 import '../features/navigation/screens/navigation_shell.dart';
 import '../features/profile/screens/connections_screen.dart';
 import '../features/profile/screens/edit_profile_screen.dart';
@@ -88,8 +90,22 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/create-post',
         builder: (context, state) {
-          final mode = state.uri.queryParameters['mode'];
-          return CreatePostScreen(startAdvanced: mode == 'advanced');
+          final focusMedia = state.uri.queryParameters['media'] == '1';
+          return CreatePostScreen(focusMedia: focusMedia);
+        },
+      ),
+      GoRoute(
+        path: '/edit-post',
+        builder: (context, state) {
+          final post = state.extra is PostModel ? state.extra as PostModel : null;
+          return CreatePostScreen(editPost: post);
+        },
+      ),
+      GoRoute(
+        path: '/posts/:id',
+        builder: (context, state) {
+          final id = state.pathParameters['id'] ?? '';
+          return PostDetailScreen(postId: id);
         },
       ),
       GoRoute(

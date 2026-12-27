@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../home/providers/home_provider.dart';
+import '../../home/widgets/post_card.dart';
 import '../../profile/models/profile_model.dart';
 import '../providers/search_provider.dart';
 
@@ -32,6 +34,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   @override
   Widget build(BuildContext context) {
     final searchResultsAsync = ref.watch(searchUsersProvider);
+    final searchPostsAsync = ref.watch(searchPostsProvider);
     final activeCategory = ref.watch(searchCategoryProvider);
 
     return Scaffold(
@@ -101,50 +104,169 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
                 // Results list
                 Expanded(
-                  child: searchResultsAsync.when(
-                    data: (users) {
-                      if (users.isEmpty) {
-                        return Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.people_outline_rounded,
-                                size: 64,
-                                color: Colors.grey.shade400,
+                  child: activeCategory == 'Posts'
+                      ? searchPostsAsync.when(
+                          data: (posts) {
+                            if (posts.isEmpty) {
+                              return Center(
+                                child: Text(
+                                  _searchController.text.isEmpty
+                                      ? 'Try searching posts or a #tag'
+                                      : 'No posts found matching "${_searchController.text}"',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    color: Colors.grey.shade600,
+                                  ),
+                                ),
+                              );
+                            }
+                            return ListView.separated(
+                              itemCount: posts.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: 14),
+                              itemBuilder: (context, index) => PostCard(
+                                post: posts[index],
+                                onTagTap: (tag) {
+                                  _searchController.text = '#$tag';
+                                  ref.read(searchQueryProvider.notifier).state =
+                                      '#$tag';
+                                  setState(() {});
+                                },
                               ),
-                              const SizedBox(height: 16),
-                              Text(
-                                _searchController.text.isEmpty
-                                    ? 'Start typing to discover developers'
-                                    : 'No developers found matching "${_searchController.text}"',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  color: Colors.grey.shade600,
+                            );
+                          },
+                          loading: () =>
+                              const Center(child: CircularProgressIndicator()),
+                          error: (err, _) => Center(
+                            child: Text(
+                              'Failed to search posts: $err',
+                              style: const TextStyle(color: Colors.red),
+                            ),
+                          ),
+                        )
+                      : activeCategory == 'All'
+                          ? ListView(
+                              children: [
+                                searchResultsAsync.when(
+                                  data: (users) {
+                                    if (users.isEmpty) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    return Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          'Developers',
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        for (final user in users.take(3)) ...[
+                                          _buildUserCard(context, user),
+                                          const SizedBox(height: 10),
+                                        ],
+                                        const SizedBox(height: 8),
+                                      ],
+                                    );
+                                  },
+                                  loading: () => const Padding(
+                                    padding: EdgeInsets.all(12),
+                                    child: Center(
+                                      child: CircularProgressIndicator(),
+                                    ),
+                                  ),
+                                  error: (_, _) => const SizedBox.shrink(),
+                                ),
+                                searchPostsAsync.when(
+                                  data: (posts) {
+                                    if (posts.isEmpty) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    return Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          'Posts',
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        for (final post in posts) ...[
+                                          PostCard(
+                                            post: post,
+                                            onTagTap: (tag) {
+                                              ref
+                                                  .read(
+                                                    homeFeedProvider.notifier,
+                                                  )
+                                                  .applyTagFilter(tag);
+                                              context.go('/home');
+                                            },
+                                          ),
+                                          const SizedBox(height: 12),
+                                        ],
+                                      ],
+                                    );
+                                  },
+                                  loading: () => const SizedBox.shrink(),
+                                  error: (_, _) => const SizedBox.shrink(),
+                                ),
+                              ],
+                            )
+                          : searchResultsAsync.when(
+                              data: (users) {
+                                if (users.isEmpty) {
+                                  return Center(
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Icon(
+                                          Icons.people_outline_rounded,
+                                          size: 64,
+                                          color: Colors.grey.shade400,
+                                        ),
+                                        const SizedBox(height: 16),
+                                        Text(
+                                          _searchController.text.isEmpty
+                                              ? 'Start typing to discover developers'
+                                              : 'No developers found matching "${_searchController.text}"',
+                                          style: TextStyle(
+                                            fontSize: 16,
+                                            color: Colors.grey.shade600,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                }
+
+                                return ListView.separated(
+                                  itemCount: users.length,
+                                  separatorBuilder: (context, index) =>
+                                      const SizedBox(height: 12),
+                                  itemBuilder: (context, index) {
+                                    final user = users[index];
+                                    return _buildUserCard(context, user);
+                                  },
+                                );
+                              },
+                              loading: () => const Center(
+                                child: CircularProgressIndicator(),
+                              ),
+                              error: (err, _) => Center(
+                                child: Text(
+                                  'Failed to search: $err',
+                                  style: const TextStyle(color: Colors.red),
                                 ),
                               ),
-                            ],
-                          ),
-                        );
-                      }
-
-                      return ListView.separated(
-                        itemCount: users.length,
-                        separatorBuilder: (context, index) => const SizedBox(height: 12),
-                        itemBuilder: (context, index) {
-                          final user = users[index];
-                          return _buildUserCard(context, user);
-                        },
-                      );
-                    },
-                    loading: () => const Center(child: CircularProgressIndicator()),
-                    error: (err, _) => Center(
-                      child: Text(
-                        'Failed to search: $err',
-                        style: const TextStyle(color: Colors.red),
-                      ),
-                    ),
-                  ),
+                            ),
                 ),
               ],
             ),

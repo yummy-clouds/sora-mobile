@@ -94,7 +94,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       ),
                       const SizedBox(height: 4),
                       const Text(
-                        'Join Sora and showcase your technical journey',
+                        'Join Sora Community',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 13.5,

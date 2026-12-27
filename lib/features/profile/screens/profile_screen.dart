@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../home/providers/home_provider.dart';
+import '../../home/widgets/post_card.dart';
 import '../../projects/providers/projects_provider.dart';
 import '../models/profile_model.dart';
 import '../models/social_link_model.dart';
@@ -102,9 +103,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     required bool isOwner,
   }) {
     final connections = ref.watch(connectionsProvider);
-    final posts = ref.watch(homeFeedProvider);
-    final projects = ref.watch(projectsProvider);
-    final connectedCount = connections.where((c) => c.isConnected).length;
+    final userPostsAsync = ref.watch(userPostsProvider(profile.username));
+    final savedPosts = ref.watch(homeFeedProvider.select((s) => s.savedPosts));
+    final projects = ref.watch(projectsProvider.select((s) => s.projects));
+    final githubStatus =
+        ref.watch(projectsProvider.select((s) => s.githubStatus));
+    final connectedCount = connections.where((c) => c.id != 'github' && c.isConnected).length +
+        (githubStatus.connected ? 1 : 0);
+    final postsCount = userPostsAsync.valueOrNull?.length ?? 0;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
@@ -288,7 +294,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       const Divider(height: 22),
                       Row(
                         children: [
-                          _ProfileStat(label: 'Posts', value: '${posts.length}'),
+                          _ProfileStat(label: 'Posts', value: '$postsCount'),
                           _ProfileStat(label: 'Sites', value: '${projects.length}'),
                           _ProfileStat(label: 'Connected', value: '$connectedCount'),
                           const _ProfileStat(label: 'Streak', value: '14d'),
@@ -347,6 +353,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     spacing: 8,
                     runSpacing: 8,
                     children: connections.map((c) {
+                      final connected =
+                          c.id == 'github' ? githubStatus.connected : c.isConnected;
                       return InkWell(
                         onTap: isOwner ? () => context.push('/connections') : null,
                         borderRadius: BorderRadius.circular(10),
@@ -356,12 +364,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             vertical: 8,
                           ),
                           decoration: BoxDecoration(
-                            color: c.isConnected
+                            color: connected
                                 ? c.accentColor.withValues(alpha: 0.1)
                                 : AppTheme.backgroundColor,
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(
-                              color: c.isConnected
+                              color: connected
                                   ? c.accentColor.withValues(alpha: 0.35)
                                   : AppTheme.borderColor,
                             ),
@@ -372,7 +380,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               Icon(
                                 c.icon,
                                 size: 15,
-                                color: c.isConnected
+                                color: connected
                                     ? c.accentColor
                                     : AppTheme.textSecondary,
                               ),
@@ -382,12 +390,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
-                                  color: c.isConnected
+                                  color: connected
                                       ? AppTheme.textPrimary
                                       : AppTheme.textSecondary,
                                 ),
                               ),
-                              if (c.isConnected) ...[
+                              if (connected) ...[
                                 const SizedBox(width: 4),
                                 const Icon(
                                   Icons.check_circle,
@@ -427,9 +435,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   onTap: () => setState(() => _activeTab = 1),
                 ),
                 _SegmentTab(
-                  label: 'Activity',
+                  label: isOwner ? 'Saved' : 'Activity',
                   selected: _activeTab == 2,
-                  onTap: () => setState(() => _activeTab = 2),
+                  onTap: () {
+                    setState(() => _activeTab = 2);
+                    if (isOwner) {
+                      ref.read(homeFeedProvider.notifier).fetchSavedPosts();
+                    }
+                  },
                 ),
               ],
             ),
@@ -437,32 +450,54 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           const SizedBox(height: 10),
 
           if (_activeTab == 0)
-            ...posts.take(2).map(
-                  (post) => Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Card(
-                      child: ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: post.avatarColor,
-                          child: Text(
-                            post.avatarInitials,
-                            style: const TextStyle(color: Colors.white, fontSize: 12),
-                          ),
-                        ),
-                        title: Text(
-                          post.content,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 13),
-                        ),
-                        subtitle: Text(
-                          '${post.isAdvanced ? "Advanced" : "Basic"} • ${post.timeAgo} • ${post.likesCount} likes',
-                          style: const TextStyle(fontSize: 11.5),
+            userPostsAsync.when(
+              data: (userPosts) {
+                if (userPosts.isEmpty) {
+                  return const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(20),
+                      child: Center(
+                        child: Text(
+                          'No posts yet.',
+                          style: TextStyle(color: AppTheme.textSecondary),
                         ),
                       ),
                     ),
+                  );
+                }
+                return Column(
+                  children: userPosts
+                      .map(
+                        (post) => Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: PostCard(
+                            post: post,
+                            onTagTap: (tag) {
+                              ref
+                                  .read(homeFeedProvider.notifier)
+                                  .applyTagFilter(tag);
+                              context.go('/home');
+                            },
+                          ),
+                        ),
+                      )
+                      .toList(),
+                );
+              },
+              loading: () => const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: CircularProgressIndicator()),
+              ),
+              error: (err, _) => Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    'Failed to load posts: $err',
+                    style: const TextStyle(color: AppTheme.errorColor),
                   ),
-                )
+                ),
+              ),
+            )
           else if (_activeTab == 1)
             ...projects.take(3).map(
                   (proj) => Padding(
@@ -477,7 +512,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                         subtitle: Text(
-                          '${proj.frameworkLabel} ${proj.staticModeLabel} • ${proj.liveUrl}',
+                          '${proj.frameworkLabel} ${proj.staticModeLabel}${proj.resolvedLiveUrl.isNotEmpty ? " • ${proj.resolvedLiveUrl}" : ""}',
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 12),
                         ),
@@ -486,6 +521,38 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     ),
                   ),
                 )
+          else if (isOwner)
+            savedPosts.isEmpty
+                ? const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(20),
+                      child: Center(
+                        child: Text(
+                          'No saved posts yet. Bookmark posts on Home to find them here.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: AppTheme.textSecondary),
+                        ),
+                      ),
+                    ),
+                  )
+                : Column(
+                    children: savedPosts
+                        .map(
+                          (post) => Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: PostCard(
+                              post: post,
+                              onTagTap: (tag) {
+                                ref
+                                    .read(homeFeedProvider.notifier)
+                                    .applyTagFilter(tag);
+                                context.go('/home');
+                              },
+                            ),
+                          ),
+                        )
+                        .toList(),
+                  )
           else
             Card(
               child: Column(

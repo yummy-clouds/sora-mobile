@@ -1,207 +1,243 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
 import '../../../components/brutal_widgets.dart';
+import '../../../core/constants/api_constants.dart';
 import '../../../core/theme/app_theme.dart';
 import '../model/post_model.dart';
 import '../providers/home_provider.dart';
+import '../widgets/post_card.dart';
 
 class CreatePostScreen extends ConsumerStatefulWidget {
-  final bool startAdvanced;
+  final PostModel? editPost;
+  final bool focusMedia;
 
-  const CreatePostScreen({super.key, this.startAdvanced = false});
+  const CreatePostScreen({
+    super.key,
+    this.editPost,
+    this.focusMedia = false,
+  });
+
+  bool get isEditing => editPost != null;
 
   @override
   ConsumerState<CreatePostScreen> createState() => _CreatePostScreenState();
 }
 
 class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
+  final _titleController = TextEditingController();
   final _contentController = TextEditingController();
   final _tagController = TextEditingController();
-  final _codeController = TextEditingController();
-  final List<TextEditingController> _pollControllers = [
-    TextEditingController(),
-    TextEditingController(),
-  ];
+  final _mediaPathController = TextEditingController();
+  final _mediaUrlController = TextEditingController();
 
-  late bool _isAdvanced;
-  String _visibility = 'Public';
-  String _codeLanguage = 'Dart';
-  bool _includeCode = false;
-  bool _includePoll = false;
-  final List<String> _tags = ['flutter'];
-  final List<MediaItem> _selectedMedia = [];
-
-  final List<MediaItem> _mockGallery = const [
-    MediaItem(
-      id: 'g1',
-      kind: MediaKind.image,
-      title: 'UI Mockup Preview',
-      subtitle: 'Warm brutalist frame',
-      gradientColors: [Color(0xFFA35627), Color(0xFFDCA16D)],
-      icon: Icons.dashboard_rounded,
-    ),
-    MediaItem(
-      id: 'g2',
-      kind: MediaKind.image,
-      title: 'Architecture Diagram',
-      subtitle: 'System overview snapshot',
-      gradientColors: [Color(0xFF321D12), Color(0xFF6B442E)],
-      icon: Icons.account_tree_rounded,
-    ),
-    MediaItem(
-      id: 'g3',
-      kind: MediaKind.video,
-      title: 'Demo Clip (0:24)',
-      subtitle: 'Short walkthrough recording',
-      gradientColors: [Color(0xFF873F1D), Color(0xFFC47B27)],
-      icon: Icons.play_circle_fill_rounded,
-    ),
-    MediaItem(
-      id: 'g4',
-      kind: MediaKind.link,
-      title: 'sora.app/portfolio',
-      subtitle: 'Static site preview card',
-      gradientColors: [Color(0xFF355E34), Color(0xFF477A46)],
-      icon: Icons.link_rounded,
-    ),
-  ];
+  final List<String> _tags = [];
+  bool _useFileUpload = true;
+  bool _isPublishing = false;
+  bool _isUploading = false;
+  String? _uploadedMediaUrl;
+  String? _uploadedMediaType;
+  String? _mediaError;
 
   @override
   void initState() {
     super.initState();
-    _isAdvanced = widget.startAdvanced;
+    final editing = widget.editPost;
+    if (editing != null) {
+      _titleController.text = editing.title;
+      _contentController.text = editing.content;
+      _tags.addAll(editing.tags);
+      if (editing.hasMedia) {
+        _uploadedMediaUrl = editing.mediaUrl;
+        _uploadedMediaType = editing.mediaType.isNotEmpty
+            ? editing.mediaType
+            : 'image';
+        _mediaUrlController.text = editing.mediaUrl;
+        _useFileUpload = false;
+      }
+    } else if (widget.focusMedia) {
+      _useFileUpload = true;
+    }
   }
 
   @override
   void dispose() {
+    _titleController.dispose();
     _contentController.dispose();
     _tagController.dispose();
-    _codeController.dispose();
-    for (final c in _pollControllers) {
-      c.dispose();
-    }
+    _mediaPathController.dispose();
+    _mediaUrlController.dispose();
     super.dispose();
   }
 
-  void _toggleMode(bool advanced) {
-    setState(() {
-      _isAdvanced = advanced;
-      if (!advanced) {
-        if (_selectedMedia.length > 1) {
-          _selectedMedia.removeRange(1, _selectedMedia.length);
-        }
-        _includeCode = false;
-        _includePoll = false;
-      }
-    });
-  }
-
-  void _toggleMedia(MediaItem item) {
-    setState(() {
-      final exists = _selectedMedia.any((m) => m.id == item.id);
-      if (exists) {
-        _selectedMedia.removeWhere((m) => m.id == item.id);
-      } else if (_isAdvanced) {
-        _selectedMedia.add(item);
-      } else {
-        _selectedMedia
-          ..clear()
-          ..add(item);
-      }
-    });
-  }
-
   void _addTag() {
-    final raw = _tagController.text.trim().replaceAll('#', '').toLowerCase();
-    if (raw.isEmpty || _tags.contains(raw)) return;
+    final normalized = normalizePostTags([_tagController.text]);
+    if (normalized.isEmpty) return;
+    final tag = normalized.first;
+    if (_tags.contains(tag)) {
+      _tagController.clear();
+      return;
+    }
     setState(() {
-      _tags.add(raw);
+      _tags.add(tag);
       _tagController.clear();
     });
   }
 
-  void _applyFormatting(String wrapper) {
-    final text = _contentController.text;
-    final selection = _contentController.selection;
-    if (!selection.isValid) {
-      _contentController.text = '$text$wrapper';
-      return;
-    }
-    final selected = selection.textInside(text);
-    final updated =
-        selected.isEmpty ? '${wrapper}text$wrapper' : '$wrapper$selected$wrapper';
-    _contentController.text =
-        text.replaceRange(selection.start, selection.end, updated);
+  void _clearMedia() {
+    setState(() {
+      _uploadedMediaUrl = null;
+      _uploadedMediaType = null;
+      _mediaPathController.clear();
+      _mediaUrlController.clear();
+      _mediaError = null;
+    });
   }
 
-  void _publish() {
+  Future<void> _uploadFromPath() async {
+    final path = _mediaPathController.text.trim();
+    if (path.isEmpty) {
+      setState(() => _mediaError = 'Enter a local image file path to upload.');
+      return;
+    }
+
+    setState(() {
+      _isUploading = true;
+      _mediaError = null;
+    });
+
+    final (result, err) =
+        await ref.read(homeFeedProvider.notifier).uploadMediaFile(path);
+
+    if (!mounted) return;
+    if (err != null || result == null) {
+      setState(() {
+        _isUploading = false;
+        _mediaError = err ?? 'Upload failed.';
+      });
+      return;
+    }
+
+    setState(() {
+      _isUploading = false;
+      _uploadedMediaUrl = result.mediaUrl;
+      _uploadedMediaType = result.mediaType;
+      _mediaUrlController.text = result.mediaUrl;
+      _mediaError = null;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Image uploaded successfully!')),
+    );
+  }
+
+  String _effectiveMediaUrl() {
+    if (_uploadedMediaUrl != null && _uploadedMediaUrl!.trim().isNotEmpty) {
+      return _uploadedMediaUrl!.trim();
+    }
+    if (!_useFileUpload) {
+      return _mediaUrlController.text.trim();
+    }
+    return '';
+  }
+
+  Future<void> _submit() async {
     final content = _contentController.text.trim();
     if (content.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Write something before posting')),
+        const SnackBar(content: Text('Write something before publishing')),
       );
       return;
     }
 
-    final media = <MediaItem>[..._selectedMedia];
-    PostType type = PostType.basic;
+    // Also capture any pending typed tag
+    if (_tagController.text.trim().isNotEmpty) {
+      _addTag();
+    }
 
-    if (_isAdvanced && _includeCode && _codeController.text.trim().isNotEmpty) {
-      media.add(
-        MediaItem(
-          id: 'code-${DateTime.now().millisecondsSinceEpoch}',
-          kind: MediaKind.code,
-          title: '$_codeLanguage Snippet',
-          language: _codeLanguage,
-          codeSnippet: _codeController.text.trim(),
-        ),
+    // Auto-upload if user typed a local file path without tapping Upload first
+    if (_useFileUpload &&
+        (_uploadedMediaUrl == null || _uploadedMediaUrl!.isEmpty) &&
+        _mediaPathController.text.trim().isNotEmpty) {
+      await _uploadFromPath();
+      if (_mediaError != null) return;
+    }
+
+    final mediaUrl = _effectiveMediaUrl();
+    final mediaType = mediaUrl.isNotEmpty
+        ? (_uploadedMediaType?.isNotEmpty == true ? _uploadedMediaType! : 'image')
+        : '';
+
+    // Basic URL safety check mirroring backend rules
+    if (mediaUrl.isNotEmpty &&
+        !mediaUrl.startsWith('http://') &&
+        !mediaUrl.startsWith('https://') &&
+        !mediaUrl.startsWith('/uploads/')) {
+      setState(() {
+        _mediaError = 'Media URL must start with http://, https://, or /uploads/.';
+      });
+      return;
+    }
+
+    setState(() => _isPublishing = true);
+    final notifier = ref.read(homeFeedProvider.notifier);
+
+    if (widget.isEditing) {
+      final (_, err) = await notifier.updatePost(
+        postId: widget.editPost!.id,
+        title: _titleController.text,
+        content: content,
+        mediaUrl: mediaUrl,
+        mediaType: mediaType,
+        tags: _tags,
       );
-      type = PostType.code;
-    }
-
-    final pollOptions = <PollOption>[];
-    if (_isAdvanced && _includePoll) {
-      for (var i = 0; i < _pollControllers.length; i++) {
-        final label = _pollControllers[i].text.trim();
-        if (label.isNotEmpty) {
-          pollOptions.add(PollOption(id: 'po-$i', label: label, votes: 0));
-        }
+      if (!mounted) return;
+      setState(() => _isPublishing = false);
+      if (err != null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+        return;
       }
-      if (pollOptions.length >= 2) {
-        type = PostType.poll;
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Post updated!')),
+      );
+      context.pop();
+      return;
     }
 
-    if (type == PostType.basic && media.isNotEmpty) {
-      type = _isAdvanced ? PostType.media : PostType.basic;
+    final (_, err) = await notifier.createPost(
+      title: _titleController.text,
+      content: content,
+      mediaUrl: mediaUrl,
+      mediaType: mediaType,
+      tags: _tags,
+    );
+    if (!mounted) return;
+    setState(() => _isPublishing = false);
+    if (err != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+      return;
     }
-
-    ref.read(homeFeedProvider.notifier).addPost(
-          content: content,
-          isAdvanced: _isAdvanced,
-          type: type,
-          mediaItems: media,
-          tags: _isAdvanced ? List<String>.from(_tags) : const [],
-          pollOptions: pollOptions,
-          visibility: _visibility,
-        );
-
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          _isAdvanced ? 'Advanced post published!' : 'Basic post published!',
-        ),
-      ),
+      const SnackBar(content: Text('Post published!')),
     );
     context.pop();
   }
 
   @override
   Widget build(BuildContext context) {
+    final currentAuthor = ref.watch(currentPostAuthorProvider);
+    final previewMediaUrl = _effectiveMediaUrl();
+    final localPath = _mediaPathController.text.trim();
+    final hasLocalPreview = _useFileUpload &&
+        previewMediaUrl.isEmpty &&
+        localPath.isNotEmpty &&
+        File(localPath).existsSync();
+
     return Scaffold(
       appBar: AppBar(
-        title: Text(_isAdvanced ? 'Advanced Post' : 'New Post'),
+        title: Text(widget.isEditing ? 'Edit Post' : 'New Post'),
         bottom: const PreferredSize(
           preferredSize: Size.fromHeight(2),
           child: ColoredBox(
@@ -213,12 +249,16 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: FilledButton(
-              onPressed: _publish,
+              onPressed: (_isPublishing || _isUploading) ? null : _submit,
               style: FilledButton.styleFrom(
-                minimumSize: const Size(84, 36),
+                minimumSize: const Size(88, 36),
                 padding: const EdgeInsets.symmetric(horizontal: 14),
               ),
-              child: const Text('Publish'),
+              child: Text(
+                _isPublishing
+                    ? 'Saving...'
+                    : (widget.isEditing ? 'Save' : 'Publish'),
+              ),
             ),
           ),
         ],
@@ -228,169 +268,65 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Mode Switcher: Basic vs Advanced
-            Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: AppTheme.softColor,
-                borderRadius: BorderRadius.circular(AppTheme.radiusButton),
-                border: Border.all(color: AppTheme.borderColor, width: 2),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _ModeTab(
-                      label: 'Basic (Single)',
-                      icon: Icons.short_text_rounded,
-                      selected: !_isAdvanced,
-                      onTap: () => _toggleMode(false),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: _ModeTab(
-                      label: 'Advanced Media',
-                      icon: Icons.auto_awesome_mosaic_rounded,
-                      selected: _isAdvanced,
-                      onTap: () => _toggleMode(true),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // Author & Visibility Row
+            // Author Header
             Row(
               children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: AppTheme.primaryColor,
-                    borderRadius: BorderRadius.circular(AppTheme.radiusButton),
-                    border: Border.all(color: AppTheme.borderColor, width: 2),
-                  ),
-                  child: const Text(
-                    'AR',
-                    style: TextStyle(
-                      color: AppTheme.whiteColor,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
+                PostAuthorAvatar(author: currentAuthor, size: 42),
                 const SizedBox(width: 10),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Alex Rivera',
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                        currentAuthor.displayName,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
+                        ),
                       ),
                       Text(
-                        '@alexrivera',
-                        style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                        '@${currentAuthor.username}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.textSecondary,
+                        ),
                       ),
                     ],
                   ),
                 ),
-                DropdownButtonHideUnderline(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: AppTheme.whiteColor,
-                      borderRadius: BorderRadius.circular(AppTheme.radiusButton),
-                      border: Border.all(color: AppTheme.borderColor, width: 1.5),
-                    ),
-                    child: DropdownButton<String>(
-                      value: _visibility,
-                      isDense: true,
-                      dropdownColor: AppTheme.surfaceColor,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.foregroundColor,
-                      ),
-                      items: const [
-                        DropdownMenuItem(value: 'Public', child: Text('Public')),
-                        DropdownMenuItem(value: 'Connections', child: Text('Connections')),
-                        DropdownMenuItem(value: 'Draft', child: Text('Draft')),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _visibility = v);
-                      },
-                    ),
-                  ),
+                const BrutalBadge(
+                  label: 'CODING JOURNEY',
+                  backgroundColor: AppTheme.secondaryColor,
                 ),
               ],
             ),
+            const SizedBox(height: 16),
+
+            // Title input
+            TextField(
+              controller: _titleController,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(
+                labelText: 'Title (optional)',
+                hintText: 'e.g. How I cut API latency in half with Postgres indexes',
+              ),
+            ),
             const SizedBox(height: 14),
 
-            // Formatting toolbar for Advanced Mode
-            if (_isAdvanced) ...[
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                decoration: BoxDecoration(
-                  color: AppTheme.surfaceColor,
-                  borderRadius: BorderRadius.circular(AppTheme.radiusInput),
-                  border: Border.all(color: AppTheme.borderColor, width: 2),
-                ),
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _ToolbarBtn(
-                        icon: Icons.format_bold,
-                        tooltip: 'Bold',
-                        onTap: () => _applyFormatting('**'),
-                      ),
-                      _ToolbarBtn(
-                        icon: Icons.format_italic,
-                        tooltip: 'Italic',
-                        onTap: () => _applyFormatting('_'),
-                      ),
-                      _ToolbarBtn(
-                        icon: Icons.code,
-                        tooltip: 'Inline code',
-                        onTap: () => _applyFormatting('`'),
-                      ),
-                      const SizedBox(width: 6),
-                      _ToggleFeatureChip(
-                        label: 'Code Block',
-                        icon: Icons.data_object_rounded,
-                        active: _includeCode,
-                        onTap: () => setState(() => _includeCode = !_includeCode),
-                      ),
-                      const SizedBox(width: 6),
-                      _ToggleFeatureChip(
-                        label: 'Poll',
-                        icon: Icons.poll_outlined,
-                        active: _includePoll,
-                        onTap: () => setState(() => _includePoll = !_includePoll),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
-
-            // Main text input
+            // Body input
             TextField(
               controller: _contentController,
-              maxLines: _isAdvanced ? 6 : 4,
-              decoration: InputDecoration(
-                hintText: _isAdvanced
-                    ? 'Share an architecture note, multi-image showcase, code snippet, or poll...'
-                    : 'Share a quick update with up to one photo or link...',
+              maxLines: 8,
+              decoration: const InputDecoration(
+                labelText: 'Story / Post Body *',
+                hintText:
+                    'Write about what you built, debugged, or learned today...',
                 alignLabelWithHint: true,
               ),
             ),
             const SizedBox(height: 16),
 
-            // Media Picker Card
+            // Single Media Attachment Card
             BrutalCard(
               padding: const EdgeInsets.all(14),
               child: Column(
@@ -399,268 +335,207 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Flexible(
+                      const Flexible(
                         child: Text(
-                          _isAdvanced
-                              ? 'Media Attachments (Multi)'
-                              : 'Media Attachment (Limit: 1)',
+                          'Cover Image (Single Media)',
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontWeight: FontWeight.w800,
                             fontSize: 14,
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      BrutalBadge(
-                        label: _isAdvanced
-                            ? '${_selectedMedia.length} selected'
-                            : '${_selectedMedia.length}/1 selected',
-                        backgroundColor: AppTheme.secondaryColor,
-                      ),
+                      if (previewMediaUrl.isNotEmpty || localPath.isNotEmpty)
+                        TextButton.icon(
+                          onPressed: _clearMedia,
+                          icon: const Icon(Icons.close, size: 15),
+                          label: const Text('Remove'),
+                        )
+                      else
+                        const BrutalBadge(
+                          label: 'MAX 5 MB',
+                          backgroundColor: AppTheme.softColor,
+                        ),
                     ],
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Supports JPEG, PNG, WebP, or GIF (magic-byte validated by server).',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: AppTheme.textSecondary,
+                    ),
                   ),
                   const SizedBox(height: 10),
-                  SizedBox(
-                    height: 108,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: _mockGallery.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 10),
-                      itemBuilder: (context, index) {
-                        final item = _mockGallery[index];
-                        final selected = _selectedMedia.any((m) => m.id == item.id);
-                        return GestureDetector(
-                          onTap: () => _toggleMedia(item),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 160),
-                            width: 142,
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: item.gradientColors,
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                              ),
-                              borderRadius:
-                                  BorderRadius.circular(AppTheme.radiusInput),
-                              border: Border.all(
-                                color: AppTheme.borderColor,
-                                width: selected ? 3 : 1.5,
-                              ),
-                              boxShadow: selected ? AppTheme.shadowSm : const [],
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Icon(item.icon, color: Colors.white, size: 22),
-                                    if (selected)
-                                      const Icon(
-                                        Icons.check_circle,
-                                        color: AppTheme.secondaryColor,
-                                        size: 20,
-                                      ),
-                                  ],
-                                ),
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      item.title,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                    Text(
-                                      item.subtitle,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: AppTheme.backgroundColor,
-                                        fontSize: 10,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            // Code block builder (Advanced Mode)
-            if (_isAdvanced && _includeCode) ...[
-              const SizedBox(height: 14),
-              BrutalCard(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          'Code Snippet',
-                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-                        ),
-                        DropdownButton<String>(
-                          value: _codeLanguage,
-                          isDense: true,
-                          dropdownColor: AppTheme.surfaceColor,
-                          underline: const SizedBox.shrink(),
-                          items: const [
-                            DropdownMenuItem(value: 'Dart', child: Text('Dart')),
-                            DropdownMenuItem(value: 'TypeScript', child: Text('TypeScript')),
-                            DropdownMenuItem(value: 'Python', child: Text('Python')),
-                            DropdownMenuItem(value: 'C++', child: Text('C++')),
-                            DropdownMenuItem(value: 'Go', child: Text('Go')),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) setState(() => _codeLanguage = v);
-                          },
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: _codeController,
-                      maxLines: 5,
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 12,
-                        color: AppTheme.backgroundColor,
+                  SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment(
+                        value: true,
+                        icon: Icon(Icons.upload_file_rounded, size: 16),
+                        label: Text('Upload File'),
                       ),
-                      decoration: InputDecoration(
-                        filled: true,
-                        fillColor: AppTheme.codeSurface,
-                        hintText: '// Paste your snippet here...',
-                        hintStyle: const TextStyle(color: AppTheme.textSecondary),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(AppTheme.radiusInput),
-                          borderSide: const BorderSide(
-                            color: AppTheme.borderColor,
-                            width: 2,
-                          ),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(AppTheme.radiusInput),
-                          borderSide: const BorderSide(
-                            color: AppTheme.borderColor,
-                            width: 2,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-
-            // Poll Builder (Advanced Mode)
-            if (_isAdvanced && _includePoll) ...[
-              const SizedBox(height: 14),
-              BrutalCard(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          'Interactive Poll',
-                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-                        ),
-                        if (_pollControllers.length < 4)
-                          TextButton.icon(
-                            onPressed: () {
-                              setState(() {
-                                _pollControllers.add(TextEditingController());
-                              });
-                            },
-                            icon: const Icon(Icons.add, size: 16),
-                            label: const Text('Add Option'),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    for (var i = 0; i < _pollControllers.length; i++) ...[
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: TextField(
-                          controller: _pollControllers[i],
-                          decoration: InputDecoration(
-                            hintText: 'Option ${i + 1}',
-                            prefixIcon: const Icon(
-                              Icons.radio_button_unchecked,
-                              size: 18,
-                            ),
-                          ),
-                        ),
+                      ButtonSegment(
+                        value: false,
+                        icon: Icon(Icons.link_rounded, size: 16),
+                        label: Text('Image URL'),
                       ),
                     ],
-                  ],
-                ),
-              ),
-            ],
-
-            // Tags (Advanced Mode)
-            if (_isAdvanced) ...[
-              const SizedBox(height: 14),
-              BrutalCard(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Topics & Tags',
-                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-                    ),
-                    const SizedBox(height: 8),
+                    selected: {_useFileUpload},
+                    onSelectionChanged: (sel) {
+                      setState(() {
+                        _useFileUpload = sel.first;
+                        _mediaError = null;
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  if (_useFileUpload) ...[
                     Row(
                       children: [
                         Expanded(
                           child: TextField(
-                            controller: _tagController,
+                            controller: _mediaPathController,
+                            onChanged: (_) => setState(() => _mediaError = null),
                             decoration: const InputDecoration(
-                              hintText: 'Add tag (e.g. nextjs)',
-                              prefixIcon: Icon(Icons.tag, size: 18),
+                              hintText: '/path/to/image.png',
+                              prefixIcon: Icon(Icons.image_outlined, size: 18),
                             ),
-                            onSubmitted: (_) => _addTag(),
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Container(
-                          decoration: BoxDecoration(
-                            color: AppTheme.primaryColor,
-                            borderRadius:
-                                BorderRadius.circular(AppTheme.radiusButton),
-                            border: Border.all(
-                              color: AppTheme.borderColor,
-                              width: 2,
-                            ),
+                        FilledButton(
+                          onPressed: _isUploading ? null : _uploadFromPath,
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(86, 48),
                           ),
-                          child: IconButton(
-                            onPressed: _addTag,
-                            color: AppTheme.whiteColor,
-                            icon: const Icon(Icons.add),
-                          ),
+                          child: Text(_isUploading ? '...' : 'Upload'),
                         ),
                       ],
                     ),
+                    if (_uploadedMediaUrl != null &&
+                        _uploadedMediaUrl!.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.check_circle_rounded,
+                            size: 16,
+                            color: AppTheme.successColor,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Uploaded: $_uploadedMediaUrl',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.successColor,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ] else ...[
+                    TextField(
+                      controller: _mediaUrlController,
+                      onChanged: (val) => setState(() {
+                        _uploadedMediaUrl = val.trim().isEmpty ? null : val.trim();
+                        _uploadedMediaType = 'image';
+                        _mediaError = null;
+                      }),
+                      decoration: const InputDecoration(
+                        hintText: 'https://example.com/diagram.png or /uploads/...',
+                        prefixIcon: Icon(Icons.link_rounded, size: 18),
+                      ),
+                    ),
+                  ],
+                  if (_mediaError != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      _mediaError!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.errorColor,
+                      ),
+                    ),
+                  ],
+                  if (previewMediaUrl.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    PostMediaView(
+                      imageUrl: ApiConstants.resolveMediaUrl(previewMediaUrl),
+                      maxHeight: 210,
+                    ),
+                  ] else if (hasLocalPreview) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      constraints: const BoxConstraints(maxHeight: 210),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                        border: Border.all(
+                          color: AppTheme.borderColor,
+                          width: AppTheme.borderWidth,
+                        ),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: Image.file(
+                        File(localPath),
+                        fit: BoxFit.cover,
+                        width: double.infinity,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // Tags Card
+            BrutalCard(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Topics & Tags',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _tagController,
+                          decoration: const InputDecoration(
+                            hintText: 'Add tag (e.g. go, postgres, flutter)',
+                            prefixIcon: Icon(Icons.tag, size: 18),
+                          ),
+                          onSubmitted: (_) => _addTag(),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: AppTheme.primaryColor,
+                          borderRadius:
+                              BorderRadius.circular(AppTheme.radiusButton),
+                          border: Border.all(
+                            color: AppTheme.borderColor,
+                            width: 2,
+                          ),
+                        ),
+                        child: IconButton(
+                          onPressed: _addTag,
+                          color: AppTheme.whiteColor,
+                          icon: const Icon(Icons.add),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_tags.isNotEmpty) ...[
                     const SizedBox(height: 10),
                     Wrap(
                       spacing: 6,
@@ -676,130 +551,10 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
                           .toList(),
                     ),
                   ],
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ModeTab extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _ModeTab({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
-        decoration: selected
-            ? BoxDecoration(
-                color: AppTheme.primaryColor,
-                borderRadius: BorderRadius.circular(AppTheme.radiusBadge),
-                border: Border.all(color: AppTheme.borderColor, width: 1.5),
-              )
-            : const BoxDecoration(),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              size: 16,
-              color: selected ? AppTheme.whiteColor : AppTheme.foregroundColor,
-            ),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                label,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color:
-                      selected ? AppTheme.whiteColor : AppTheme.foregroundColor,
-                ),
+                ],
               ),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ToolbarBtn extends StatelessWidget {
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onTap;
-
-  const _ToolbarBtn({
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return IconButton(
-      onPressed: onTap,
-      tooltip: tooltip,
-      visualDensity: VisualDensity.compact,
-      icon: Icon(icon, size: 19, color: AppTheme.foregroundColor),
-    );
-  }
-}
-
-class _ToggleFeatureChip extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final bool active;
-  final VoidCallback onTap;
-
-  const _ToggleFeatureChip({
-    required this.label,
-    required this.icon,
-    required this.active,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: active ? AppTheme.secondaryColor : AppTheme.whiteColor,
-          borderRadius: BorderRadius.circular(AppTheme.radiusBadge),
-          border: Border.all(color: AppTheme.borderColor, width: 1.5),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 14, color: AppTheme.foregroundColor),
-            const SizedBox(width: 4),
-            Text(
-              label,
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-                color: AppTheme.foregroundColor,
-              ),
-            ),
+            const SizedBox(height: 24),
           ],
         ),
       ),

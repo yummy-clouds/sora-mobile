@@ -86,7 +86,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                       const SizedBox(height: 10),
                       const Text(
-                        'Unified Technical Profile & Developer Network',
+                        'Unified Developer Network',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 13.5,
@@ -223,39 +223,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             child: const Text('Sign Up'),
                           ),
                         ],
-                      ),
-                      const SizedBox(height: 8),
-                      const Row(
-                        children: [
-                          Expanded(child: Divider()),
-                          Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 12),
-                            child: Text(
-                              'OR',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
-                                color: AppTheme.textSecondary,
-                              ),
-                            ),
-                          ),
-                          Expanded(child: Divider()),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      Container(
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(AppTheme.radiusButton),
-                          boxShadow: AppTheme.shadowSm,
-                        ),
-                        child: OutlinedButton.icon(
-                          onPressed: _enterDemoMode,
-                          style: OutlinedButton.styleFrom(
-                            backgroundColor: AppTheme.secondaryColor,
-                          ),
-                          icon: const Icon(Icons.visibility_outlined, size: 18),
-                          label: const Text('Preview App UI (Demo Mode)'),
-                        ),
                       ),
                     ],
                   ),
