@@ -1,7 +1,7 @@
 class ApiConstants {
   static const String baseUrl = String.fromEnvironment(
     'BASE_URL',
-    defaultValue: 'http://10.28.45.235:27800/api/v1',
+    defaultValue: 'http://10.0.12.221:27800/api/v1',
   );
 
   // Auth endpoints
@@ -11,8 +11,22 @@ class ApiConstants {
 
   // Profile endpoints
   static const String myProfile = '/profiles/me';
+  static const String myAvatar = '/profiles/me/avatar';
+  static const String myBanner = '/profiles/me/banner';
   static const String mySocials = '/profiles/me/socials';
+  static String mySocialLink(String platform) => '/profiles/me/socials/$platform';
   static String publicProfile(String username) => '/profiles/$username';
+  static String profileFollow(String username) => '/profiles/$username/follow';
+  static String profileFollowers(String username) => '/profiles/$username/followers';
+  static String profileFollowing(String username) => '/profiles/$username/following';
+  static String profileConnect(String username) => '/profiles/$username/connect';
+
+  // Connections endpoints (LinkedIn-style mutual connections)
+  static const String connections = '/connections';
+  static const String connectionRequests = '/connections/requests';
+  static String connectionAccept(String id) => '/connections/$id/accept';
+  static String connectionReject(String id) => '/connections/$id/reject';
+  static String connectionById(String id) => '/connections/$id';
 
   // User endpoints
   static const String userSearch = '/users/search';

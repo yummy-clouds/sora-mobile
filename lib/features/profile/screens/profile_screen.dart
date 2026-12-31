@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
@@ -6,6 +7,7 @@ import '../../auth/providers/auth_provider.dart';
 import '../../home/providers/home_provider.dart';
 import '../../home/widgets/post_card.dart';
 import '../../projects/providers/projects_provider.dart';
+import '../models/connection_model.dart';
 import '../models/profile_model.dart';
 import '../models/social_link_model.dart';
 import '../providers/connections_provider.dart';
@@ -21,7 +23,8 @@ class ProfileScreen extends ConsumerStatefulWidget {
 }
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
-  int _activeTab = 0; // 0 = Posts, 1 = Projects, 2 = Activity
+  int _activeTab = 0; // 0 = Posts, 1 = Projects, 2 = Activity/Saved
+  bool _isUpdatingRelation = false;
 
   static final ProfileModel _demoProfile = ProfileModel(
     id: 'demo-profile',
@@ -31,6 +34,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     bio:
         'Full-stack developer building fast Flutter apps, static React/Next.js web tools, and competitive programming utilities.',
     avatarUrl: '',
+    bannerUrl: '',
     location: 'Bengaluru, India',
     website: 'https://alexrivera.sora.app',
     socialLinks: [
@@ -40,6 +44,150 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       SocialLinkModel(platform: 'linkedin', url: 'https://linkedin.com/in/alex-rivera-dev'),
     ],
   );
+
+  void _showFollowListSheet(String username, {required bool followers}) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.55,
+        minChildSize: 0.35,
+        maxChildSize: 0.85,
+        builder: (ctx, scrollController) => Consumer(
+          builder: (ctx, ref, _) {
+            final asyncList = followers
+                ? ref.watch(followersProvider(username))
+                : ref.watch(followingProvider(username));
+            return Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        followers ? 'Followers' : 'Following',
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: asyncList.when(
+                    data: (users) {
+                      if (users.isEmpty) {
+                        return Center(
+                          child: Text(
+                            followers ? 'No followers yet.' : 'Not following anyone yet.',
+                            style: const TextStyle(color: AppTheme.textSecondary),
+                          ),
+                        );
+                      }
+                      return ListView.separated(
+                        controller: scrollController,
+                        itemCount: users.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        itemBuilder: (ctx, i) {
+                          final u = users[i];
+                          return _UserSummaryTile(
+                            user: u,
+                            onTap: () {
+                              Navigator.pop(ctx);
+                              context.push('/profile/${u.username}');
+                            },
+                          );
+                        },
+                      );
+                    },
+                    loading: () => const Center(child: CircularProgressIndicator()),
+                    error: (err, _) => Center(child: Text('Error: $err')),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _toggleFollow(ProfileModel profile) async {
+    setState(() => _isUpdatingRelation = true);
+    final notifier = ref.read(networkProvider.notifier);
+    final (ok, err) = profile.isFollowing
+        ? await notifier.unfollowUser(profile.username)
+        : await notifier.followUser(profile.username);
+    if (!mounted) return;
+    setState(() => _isUpdatingRelation = false);
+    if (!ok && err != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(err), backgroundColor: Colors.red),
+      );
+      return;
+    }
+    ref.invalidate(publicProfileProvider(profile.username));
+    ref.invalidate(myProfileProvider);
+  }
+
+  Future<void> _handleConnectAction(ProfileModel profile) async {
+    setState(() => _isUpdatingRelation = true);
+    final notifier = ref.read(networkProvider.notifier);
+    String? err;
+
+    switch (profile.connectionStatus) {
+      case 'none':
+        final (_, sendErr) = await notifier.sendConnectionRequest(profile.username);
+        err = sendErr;
+        break;
+      case 'pending_sent':
+      case 'connected':
+        err = await notifier.removeConnectionByUsername(profile.username);
+        break;
+      case 'pending_received':
+        if (profile.connectionId != null) {
+          err = await notifier.acceptConnection(profile.connectionId!);
+        } else {
+          final (_, acceptErr) = await notifier.sendConnectionRequest(profile.username);
+          err = acceptErr;
+        }
+        break;
+    }
+
+    if (!mounted) return;
+    setState(() => _isUpdatingRelation = false);
+    if (err != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(err), backgroundColor: Colors.red),
+      );
+      return;
+    }
+    ref.invalidate(publicProfileProvider(profile.username));
+    ref.invalidate(myProfileProvider);
+  }
+
+  Future<void> _declineConnection(ProfileModel profile) async {
+    if (profile.connectionId == null) return;
+    setState(() => _isUpdatingRelation = true);
+    final err = await ref.read(networkProvider.notifier).rejectConnection(profile.connectionId!);
+    if (!mounted) return;
+    setState(() => _isUpdatingRelation = false);
+    if (err != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(err), backgroundColor: Colors.red),
+      );
+      return;
+    }
+    ref.invalidate(publicProfileProvider(profile.username));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -108,9 +256,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final projects = ref.watch(projectsProvider.select((s) => s.projects));
     final githubStatus =
         ref.watch(projectsProvider.select((s) => s.githubStatus));
-    final connectedCount = connections.where((c) => c.id != 'github' && c.isConnected).length +
-        (githubStatus.connected ? 1 : 0);
     final postsCount = userPostsAsync.valueOrNull?.length ?? 0;
+    final resolvedAvatar = profile.resolvedAvatarUrl;
+    final resolvedBanner = profile.resolvedBannerUrl;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
@@ -124,12 +272,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SizedBox(
-                  height: 112,
+                  height: 128,
                   child: Stack(
                     clipBehavior: Clip.none,
                     children: [
                       Container(
-                        height: 76,
+                        height: 92,
+                        width: double.infinity,
                         decoration: const BoxDecoration(
                           gradient: LinearGradient(
                             colors: [Color(0xFF4F46E5), Color(0xFF06B6D4)],
@@ -137,6 +286,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             end: Alignment.bottomRight,
                           ),
                         ),
+                        child: resolvedBanner.isNotEmpty
+                            ? Image.network(
+                                resolvedBanner,
+                                fit: BoxFit.cover,
+                                width: double.infinity,
+                                height: 92,
+                                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                              )
+                            : null,
                       ),
                       Positioned(
                         left: 16,
@@ -150,10 +308,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           child: CircleAvatar(
                             radius: 34,
                             backgroundColor: AppTheme.primarySoft,
-                            backgroundImage: profile.avatarUrl.isNotEmpty
-                                ? NetworkImage(profile.avatarUrl)
+                            backgroundImage: resolvedAvatar.isNotEmpty
+                                ? NetworkImage(resolvedAvatar)
                                 : null,
-                            child: profile.avatarUrl.isEmpty
+                            child: resolvedAvatar.isEmpty
                                 ? Text(
                                     profile.fullName.isNotEmpty
                                         ? profile.fullName[0].toUpperCase()
@@ -173,7 +331,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       if (isOwner)
                         Positioned(
                           right: 8,
-                          top: 82,
+                          top: 96,
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -291,13 +449,83 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           ],
                         ),
                       ],
+
+                      // Follow & LinkedIn-style Connect actions for other users
+                      if (!isOwner) ...[
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            FilledButton.icon(
+                              onPressed: _isUpdatingRelation
+                                  ? null
+                                  : () => _handleConnectAction(profile),
+                              icon: Icon(
+                                profile.connectionStatus == 'connected'
+                                    ? Icons.check_rounded
+                                    : profile.connectionStatus == 'pending_sent'
+                                        ? Icons.hourglass_top_rounded
+                                        : Icons.person_add_alt_1_rounded,
+                                size: 16,
+                              ),
+                              label: Text(
+                                switch (profile.connectionStatus) {
+                                  'connected' => 'Connected',
+                                  'pending_sent' => 'Pending',
+                                  'pending_received' => 'Accept',
+                                  _ => 'Connect',
+                                },
+                              ),
+                            ),
+                            if (profile.connectionStatus == 'pending_received')
+                              OutlinedButton(
+                                onPressed: _isUpdatingRelation
+                                    ? null
+                                    : () => _declineConnection(profile),
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(84, 40),
+                                ),
+                                child: const Text('Decline'),
+                              ),
+                            OutlinedButton.icon(
+                              onPressed: _isUpdatingRelation
+                                  ? null
+                                  : () => _toggleFollow(profile),
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(100, 40),
+                              ),
+                              icon: Icon(
+                                profile.isFollowing
+                                    ? Icons.notifications_active_outlined
+                                    : Icons.add_rounded,
+                                size: 16,
+                              ),
+                              label: Text(profile.isFollowing ? 'Following' : 'Follow'),
+                            ),
+                          ],
+                        ),
+                      ],
+
                       const Divider(height: 22),
                       Row(
                         children: [
                           _ProfileStat(label: 'Posts', value: '$postsCount'),
-                          _ProfileStat(label: 'Sites', value: '${projects.length}'),
-                          _ProfileStat(label: 'Connected', value: '$connectedCount'),
-                          const _ProfileStat(label: 'Streak', value: '14d'),
+                          _ProfileStat(
+                            label: 'Followers',
+                            value: '${profile.followersCount}',
+                            onTap: () => _showFollowListSheet(profile.username, followers: true),
+                          ),
+                          _ProfileStat(
+                            label: 'Following',
+                            value: '${profile.followingCount}',
+                            onTap: () => _showFollowListSheet(profile.username, followers: false),
+                          ),
+                          _ProfileStat(
+                            label: 'Connections',
+                            value: '${profile.connectionsCount}',
+                            onTap: isOwner ? () => context.push('/connections') : null,
+                          ),
                         ],
                       ),
                     ],
@@ -307,6 +535,65 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             ),
           ),
           const SizedBox(height: 14),
+
+          // Platform & Social Links Card (GitHub, LeetCode, Portfolio, etc.)
+          if (profile.socialLinks.isNotEmpty || isOwner) ...[
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Platform Links',
+                          style: TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        if (isOwner)
+                          TextButton(
+                            onPressed: () => context.push('/edit-profile'),
+                            child: const Text('Edit'),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    if (profile.socialLinks.isEmpty)
+                      const Text(
+                        'Add your GitHub, LeetCode, Portfolio, or LinkedIn links.',
+                        style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
+                      )
+                    else
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: profile.socialLinks.map((link) {
+                          return ActionChip(
+                            avatar: const Icon(Icons.open_in_new_rounded, size: 14),
+                            label: Text(link.platform.toUpperCase()),
+                            onPressed: () async {
+                              await Clipboard.setData(ClipboardData(text: link.url));
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text('Copied ${link.platform} link: ${link.url}'),
+                                  ),
+                                );
+                              }
+                            },
+                          );
+                        }).toList(),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
 
           // Connections Section (GitHub, Coding Platforms, LinkedIn, Email)
           Card(
@@ -323,14 +610,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Connections',
+                              'Network & Linked Accounts',
                               style: TextStyle(
                                 fontSize: 15.5,
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
                             Text(
-                              'GitHub, coding platforms, LinkedIn & email',
+                              'GitHub, coding platforms, LinkedIn & friends',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -554,30 +841,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         .toList(),
                   )
           else
-            Card(
-              child: Column(
-                children: const [
-                  ListTile(
-                    leading: Icon(Icons.check_circle_outline,
-                        color: AppTheme.successColor),
-                    title: Text('Deployed algo-visualizer (Next.js Static)'),
-                    subtitle: Text('18 minutes ago'),
+            const Card(
+              child: Padding(
+                padding: EdgeInsets.all(20),
+                child: Center(
+                  child: Text(
+                    'No recent activity yet.',
+                    style: TextStyle(color: AppTheme.textSecondary),
                   ),
-                  Divider(height: 1),
-                  ListTile(
-                    leading: Icon(Icons.notifications_active_outlined,
-                        color: AppTheme.primaryColor),
-                    title: Text('Scheduled Codeforces Round 998'),
-                    subtitle: Text('Reminder set 30m before start'),
-                  ),
-                  Divider(height: 1),
-                  ListTile(
-                    leading: Icon(Icons.auto_awesome_outlined,
-                        color: AppTheme.secondaryColor),
-                    title: Text('Polished 2 resume bullets with Sora AI'),
-                    subtitle: Text('Yesterday'),
-                  ),
-                ],
+                ),
               ),
             ),
         ],
@@ -589,25 +861,40 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 class _ProfileStat extends StatelessWidget {
   final String label;
   final String value;
+  final VoidCallback? onTap;
 
-  const _ProfileStat({required this.label, required this.value});
+  const _ProfileStat({
+    required this.label,
+    required this.value,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final child = Column(
+      children: [
+        Text(
+          value,
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        ),
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
+        ),
+      ],
+    );
+
+    if (onTap == null) return Expanded(child: child);
     return Expanded(
-      child: Column(
-        children: [
-          Text(
-            value,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-          ),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
-          ),
-        ],
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: child,
+        ),
       ),
     );
   }
@@ -648,6 +935,45 @@ class _SegmentTab extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _UserSummaryTile extends StatelessWidget {
+  final UserSummaryModel user;
+  final VoidCallback onTap;
+
+  const _UserSummaryTile({required this.user, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final avatar = user.resolvedAvatarUrl;
+    return ListTile(
+      onTap: onTap,
+      leading: CircleAvatar(
+        backgroundColor: AppTheme.primarySoft,
+        backgroundImage: avatar.isNotEmpty ? NetworkImage(avatar) : null,
+        child: avatar.isEmpty
+            ? Text(
+                user.displayName.isNotEmpty
+                    ? user.displayName[0].toUpperCase()
+                    : '?',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.primaryColor,
+                ),
+              )
+            : null,
+      ),
+      title: Text(
+        user.displayName,
+        style: const TextStyle(fontWeight: FontWeight.w700),
+      ),
+      subtitle: Text(
+        '@${user.username}',
+        style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+      ),
+      trailing: const Icon(Icons.chevron_right),
     );
   }
 }
