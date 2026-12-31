@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../projects/providers/projects_provider.dart';
 import '../models/connection_model.dart';
 import '../providers/connections_provider.dart';
+import '../providers/profile_provider.dart';
 
 class ConnectionsScreen extends ConsumerWidget {
   const ConnectionsScreen({super.key});
@@ -42,6 +44,152 @@ class ConnectionsScreen extends ConsumerWidget {
             child: const Text('Save'),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildNetworkCard(BuildContext context, WidgetRef ref) {
+    final network = ref.watch(networkProvider);
+    final notifier = ref.read(networkProvider.notifier);
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'My Network',
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      'Friends, pending invites & mutual connections',
+                      style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                    ),
+                  ],
+                ),
+                IconButton(
+                  tooltip: 'Refresh network',
+                  icon: const Icon(Icons.refresh_rounded, size: 20),
+                  onPressed: () => notifier.refreshAll(),
+                ),
+              ],
+            ),
+            if (network.isLoading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else ...[
+              if (network.receivedRequests.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(
+                  'Invitations (${network.receivedRequests.length})',
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+                ...network.receivedRequests.map(
+                  (req) => _NetworkTile(
+                    conn: req,
+                    onTap: () => context.push('/profile/${req.user.username}'),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Decline',
+                          icon: const Icon(Icons.close, color: AppTheme.errorColor),
+                          onPressed: () async {
+                            final err = await notifier.rejectConnection(req.id);
+                            if (context.mounted && err != null) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(err)),
+                              );
+                            }
+                          },
+                        ),
+                        IconButton(
+                          tooltip: 'Accept',
+                          icon: const Icon(Icons.check_circle, color: AppTheme.successColor),
+                          onPressed: () async {
+                            final err = await notifier.acceptConnection(req.id);
+                            if (context.mounted) {
+                              ref.invalidate(myProfileProvider);
+                              if (err != null) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(err)),
+                                );
+                              }
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+              if (network.sentRequests.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(
+                  'Sent Requests (${network.sentRequests.length})',
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+                ...network.sentRequests.map(
+                  (req) => _NetworkTile(
+                    conn: req,
+                    onTap: () => context.push('/profile/${req.user.username}'),
+                    trailing: TextButton(
+                      onPressed: () => notifier.deleteConnection(req.id),
+                      child: const Text('Withdraw'),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+              Text(
+                'Connections (${network.connections.length})',
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              if (network.connections.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8),
+                  child: Text(
+                    'No connections yet. Search developers and tap Connect on their profile.',
+                    style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
+                  ),
+                )
+              else
+                ...network.connections.map(
+                  (conn) => _NetworkTile(
+                    conn: conn,
+                    onTap: () => context.push('/profile/${conn.user.username}'),
+                    trailing: IconButton(
+                      tooltip: 'Remove connection',
+                      icon: const Icon(Icons.person_remove_outlined, size: 19),
+                      onPressed: () async {
+                        final err = await notifier.deleteConnection(conn.id);
+                        if (context.mounted) {
+                          ref.invalidate(myProfileProvider);
+                          if (err != null) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(err)),
+                            );
+                          }
+                        }
+                      },
+                    ),
+                  ),
+                ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -324,6 +472,8 @@ class ConnectionsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final all = ref.watch(connectionsProvider);
+    final networkCount =
+        ref.watch(networkProvider.select((s) => s.connections.length));
     final ghConnected =
         ref.watch(projectsProvider.select((s) => s.githubStatus.connected));
     final connectedCount =
@@ -360,7 +510,7 @@ class ConnectionsScreen extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '$connectedCount of ${all.length} connected',
+                        '$networkCount friends • $connectedCount/${all.length} accounts',
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 17,
@@ -368,7 +518,7 @@ class ConnectionsScreen extends ConsumerWidget {
                         ),
                       ),
                       const Text(
-                        'GitHub, coding platforms, LinkedIn & email power your Sora profile.',
+                        'Manage LinkedIn-style connections and linked developer platforms.',
                         style: TextStyle(color: Colors.white70, fontSize: 12),
                       ),
                     ],
@@ -378,6 +528,8 @@ class ConnectionsScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 14),
+          _buildNetworkCard(context, ref),
+          const SizedBox(height: 12),
           _buildGitHubCard(context, ref),
           const SizedBox(height: 12),
           _buildSection(
@@ -405,6 +557,51 @@ class ConnectionsScreen extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _NetworkTile extends StatelessWidget {
+  final NetworkConnectionModel conn;
+  final VoidCallback onTap;
+  final Widget trailing;
+
+  const _NetworkTile({
+    required this.conn,
+    required this.onTap,
+    required this.trailing,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final avatar = conn.user.resolvedAvatarUrl;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      onTap: onTap,
+      leading: CircleAvatar(
+        backgroundColor: AppTheme.primarySoft,
+        backgroundImage: avatar.isNotEmpty ? NetworkImage(avatar) : null,
+        child: avatar.isEmpty
+            ? Text(
+                conn.user.displayName.isNotEmpty
+                    ? conn.user.displayName[0].toUpperCase()
+                    : '?',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.primaryColor,
+                ),
+              )
+            : null,
+      ),
+      title: Text(
+        conn.user.displayName,
+        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+      ),
+      subtitle: Text(
+        '@${conn.user.username}',
+        style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+      ),
+      trailing: trailing,
     );
   }
 }

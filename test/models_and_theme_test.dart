@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sora/core/constants/api_constants.dart';
 import 'package:sora/core/theme/app_theme.dart';
 import 'package:sora/features/home/model/post_model.dart';
+import 'package:sora/features/profile/models/connection_model.dart';
 import 'package:sora/features/profile/models/profile_model.dart';
 import 'package:sora/features/projects/model/project_model.dart';
 import 'package:sora/features/profile/models/social_link_model.dart';
@@ -27,9 +28,17 @@ void main() {
         'username': 'john_doe',
         'full_name': 'John Doe',
         'bio': 'Software Engineer',
-        'avatar_url': 'https://example.com/avatar.png',
+        'avatar_url': '/uploads/avatar.png',
+        'banner_url': '/uploads/banner.webp',
         'location': 'Tokyo',
         'website': 'https://johndoe.dev',
+        'followers_count': 12,
+        'following_count': 5,
+        'connections_count': 8,
+        'is_following': true,
+        'is_followed_by': false,
+        'connection_status': 'pending_received',
+        'connection_id': 'conn-99',
         'social_links': [
           {'platform': 'github', 'url': 'https://github.com/johndoe'},
           {'platform': 'leetcode', 'url': 'https://leetcode.com/johndoe'},
@@ -40,8 +49,42 @@ void main() {
       expect(profile.id, 'profile-123');
       expect(profile.username, 'john_doe');
       expect(profile.fullName, 'John Doe');
+      expect(profile.bannerUrl, '/uploads/banner.webp');
+      expect(profile.resolvedAvatarUrl, '${ApiConstants.serverOrigin}/uploads/avatar.png');
+      expect(profile.resolvedBannerUrl, '${ApiConstants.serverOrigin}/uploads/banner.webp');
+      expect(profile.followersCount, 12);
+      expect(profile.followingCount, 5);
+      expect(profile.connectionsCount, 8);
+      expect(profile.isFollowing, isTrue);
+      expect(profile.isFollowedBy, isFalse);
+      expect(profile.connectionStatus, 'pending_received');
+      expect(profile.connectionId, 'conn-99');
       expect(profile.socialLinks.length, 2);
       expect(profile.socialLinks.first.platform, 'github');
+    });
+
+    test('NetworkConnectionModel and UserSummaryModel serialization', () {
+      final conn = NetworkConnectionModel.fromJson({
+        'id': 'conn-1',
+        'status': 'pending',
+        'direction': 'received',
+        'user': {
+          'user_id': 'u-2',
+          'username': 'maya',
+          'full_name': 'Maya Chen',
+          'bio': 'Systems dev',
+          'avatar_url': '/uploads/maya.png',
+          'is_following': true,
+        },
+        'created_at': '2026-12-30T10:00:00Z',
+        'updated_at': '2026-12-30T10:00:00Z',
+      });
+      expect(conn.id, 'conn-1');
+      expect(conn.status, 'pending');
+      expect(conn.direction, 'received');
+      expect(conn.user.displayName, 'Maya Chen');
+      expect(conn.user.isFollowing, isTrue);
+      expect(conn.user.resolvedAvatarUrl, '${ApiConstants.serverOrigin}/uploads/maya.png');
     });
 
     test('UserModel serialization', () {
